@@ -22,7 +22,10 @@ Check the board, not just the model name: CR8808 comes in both M79A and M81.
 
 ## Flashing
 
-First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept) or the sysupgrade image; with 256 MB RAM, do not manually upload a large image in LuCI. Partitions: stock has two system slots. Merging into one big partition requires flashing the partition table in U-Boot; flashing firmware alone does not merge. ZWRT is built for the merged layout. Flash factory.ubi in the U-Boot web page for the merged partition, or flash in shell to keep both systems. Do not use stock recovery.
+First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept) or the sysupgrade image; with 256 MB RAM, do not manually upload a large image in LuCI. Two ways to flash:
+- U-Boot web page, factory.ubi: the two system slots merge into one big partition. Only ZWRT remains, more space. Stock system is gone.
+- In shell: flash one slot, leave the other. Both systems boot, less space. If flashing fails, switch back.
+Do not use stock recovery.
 
 ## Default credentials
 
