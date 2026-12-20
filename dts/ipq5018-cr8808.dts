@@ -74,9 +74,9 @@
 
 	chosen {
 		/*
-		 * Xiaomi's U-Boot passes ubi.mtd=rootfs or ubi.mtd=rootfs_1
-		 * depending on flag_boot_rootfs. Keep it, so OpenWrt can live
-		 * in either slot, and only override the root device.
+		 * Merged layout: one rootfs partition. Pin ubi.mtd=rootfs so a
+		 * first flash from stock dual-slot state (U-Boot passing
+		 * ubi.mtd=rootfs_1) still finds the merged UBI and boots.
 		 *
 		 * coherent_pool sizes the three atomic DMA pools (kernel, DMA,
 		 * DMA32). 2M was needed while the MPD firmware loader took its
@@ -84,7 +84,7 @@
 		 * in the kernel (multiPD is done in ath11k), so 512K is enough,
 		 * as on the other 256 MiB boards.
 		 */
-		bootargs-append = " root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=512K";
+		bootargs-append = " ubi.mtd=rootfs root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=512K";
 		stdout-path = "serial0:115200n8";
 	};
 
