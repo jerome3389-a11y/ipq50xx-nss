@@ -22,7 +22,7 @@ Check the board, not just the model name: CR8808 comes in both M79A and M81.
 
 ## Flashing
 
-First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept) or the sysupgrade image; with 256 MB RAM, do not manually upload a large image in LuCI. The partition table is merged automatically by U-Boot during flashing; do not use stock recovery.
+First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept) or the sysupgrade image; with 256 MB RAM, do not manually upload a large image in LuCI. Partitions: stock firmware uses dual slots (rootfs + rootfs_1). Merging into one big partition happens only when flashing the MIBIB partition table in U-Boot (trigsoft: `tftpboot MIBIB.bin && flash 0:MIBIB`); flashing firmware alone does not merge. ZWRT DTS uses the merged layout with `ubi.mtd=rootfs` pinned in bootargs. Two paths: flash factory.ubi in the U-Boot web page (merged big partition), or flash a chosen slot in shell and switch the boot flag (keeps dual boot). Do not use stock recovery.
 
 ## Default credentials
 

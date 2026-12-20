@@ -22,7 +22,7 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 ## 刷机
 
-首次安装走 U-Boot 网页（192.168.10.1）刷 `factory.ubi`，不保留配置，先备份。升级用 LuCI 刷机页的固件更新（一键下载刷入，保留配置）或 sysupgrade 镜像；256 MB 内存小，不要在 LuCI 手动上传大镜像。分区表由 U-Boot 刷机时自动合并，不用提前准备；别走原厂 recovery。
+首次安装走 U-Boot 网页（192.168.10.1）刷 `factory.ubi`，不保留配置，先备份。升级用 LuCI 刷机页的固件更新（一键下载刷入，保留配置）或 sysupgrade 镜像；256 MB 内存小，不要在 LuCI 手动上传大镜像。分区说明：原厂是双槽分区（rootfs + rootfs_1）。合并成大分区只发生在 U-Boot 里刷 MIBIB 分区表时（trigsoft 说明：`tftpboot MIBIB.bin && flash 0:MIBIB`），刷固件本身不合并。ZWRT 的 DTS 是合并布局，bootargs 固定 `ubi.mtd=rootfs`。两条刷机路径：U-Boot 网页刷 factory.ubi（合并大分区）；shell 里刷指定槽并切启动标志（保持双启动）。别走原厂 recovery。
 
 ## 出厂默认凭证
 
