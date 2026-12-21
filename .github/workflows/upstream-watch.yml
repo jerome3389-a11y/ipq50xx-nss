@@ -4,18 +4,28 @@
 # builds. No path filtering, no manual review gate.
 #
 # Weekly check (Monday 01:00 UTC = 09:00 CST) + manual dispatch.
-# When the base tree or the NSS feed HEAD has moved since the last
-# check, the script:
-#   1. fast-forwards the `test` branch to main,
-#   2. updates the NSS pin in feeds.conf on `test` (if the feed moved),
-#   3. dispatches the build workflow on `test` with base_ref = new
-#      base HEAD (a non-main build publishes a beta prerelease),
-#   4. opens an Issue listing the new upstream commits,
-#   5. records the new HEADs in .github/upstream-state.json.
+# Single branch `main`; stable/beta is selected by the build
+# workflow's `channel` input, not by branch. When the base tree or
+# the NSS feed HEAD has moved since the last check, the watch job:
+#   1. opens an Issue listing the new upstream commits,
+#   2. records the new HEADs in .github/upstream-state.json,
+# and the build-beta job then calls the build workflow in the same
+# run (workflow_call, channel=beta, latest base/NSS HEADs as
+# inputs, repo pins unchanged), publishing a beta prerelease.
 #
-# Merging a tested beta to stable (main) is the user's call: he
-# flashes the beta, tests it, and confirms. This workflow never
-# touches main and never triggers a stable build.
+# Why workflow_call and not dispatch: a build dispatched with
+# GITHUB_TOKEN (actor github-actions[bot]) had its release creation
+# refused with 403 even with contents: write (ipq60xx run
+# 50747526334, 2026-12-21, twice). A reusable-workflow call runs
+# under this run's token and permissions instead.
+#
+# State is recorded before the build, as in the dispatch design:
+# if the beta build fails, the state is not lost, but the same
+# HEADs will not retrigger next week; re-run this workflow or
+# dispatch the build manually to retry.
+#
+# Manual builds are stable; beta comes only from this automation.
+# Promoting to stable is the user's call after flash-testing.
 
 name: Upstream watch (auto beta)
 
@@ -33,11 +43,16 @@ jobs:
   watch:
     name: Watch upstream, trigger beta if moved
     runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.watch.outputs.changed }}
+      base_ref: ${{ steps.watch.outputs.base_ref }}
+      nss_ref: ${{ steps.watch.outputs.nss_ref }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Run upstream watch
+        id: watch
         run: python3 scripts/check.py upstream-watch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,3 +70,19 @@ jobs:
           else
             echo "State unchanged."
           fi
+
+  build-beta:
+    name: Build beta (reusable workflow)
+    needs: watch
+    if: needs.watch.outputs.changed == 'true'
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/build-ipq50xx.yml
+    with:
+      channel: beta
+      device: "all"
+      firmware: "12.5"
+      nss_ref: ${{ needs.watch.outputs.nss_ref }}
+      base_ref: ${{ needs.watch.outputs.base_ref }}
+    secrets: inherit
