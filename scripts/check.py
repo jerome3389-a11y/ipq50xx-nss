@@ -570,8 +570,6 @@ def cmd_filter_noise(argv):
 
 WATCH_API = "https://api.github.com"
 WATCH_STATE_PATH = ".github/upstream-state.json"
-WATCH_BRANCH = "main"
-WATCH_BUILD_WORKFLOW = "build-ipq50xx.yml"
 
 WATCH_BASE = {
     "repo": "kuncy7/openwrt-nss-edma",
@@ -648,6 +646,15 @@ def _watch_put_file(repo_full, path, branch, content, sha, message, token):
     })
 
 
+def _watch_output(changed, new_base="", new_nss=""):
+    out = os.environ.get("GITHUB_OUTPUT", "")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"changed={'true' if changed else 'false'}\n")
+            f.write(f"base_ref={new_base}\n")
+            f.write(f"nss_ref={new_nss}\n")
+
+
 def _watch_main():
     token = os.environ.get("GITHUB_TOKEN", "")
     repo_full = os.environ.get("GITHUB_REPOSITORY", "")
@@ -679,24 +686,19 @@ def _watch_main():
     print(f"nss:  {old_nss[:12]} -> {new_nss[:12]} moved={nss_moved}")
     if not base_moved and not nss_moved:
         print("No upstream changes.")
+        _watch_output(False)
         return 0
 
-    # Dispatch beta on main with new upstream HEADs; pins in repo unchanged.
-    dispatch = _watch_api(
-        "POST",
-        f"{WATCH_API}/repos/{repo_full}/actions/workflows/{WATCH_BUILD_WORKFLOW}/dispatches",
-        token,
-        {"ref": WATCH_BRANCH, "inputs": {
-            "channel": "beta", "nss_ref": new_nss,
-            "device": "all", "firmware": "12.5",
-            "base_ref": new_base,
-        }})
-    print("Beta dispatched on main with base_ref", new_base[:12])
+    # No dispatch here: a build dispatched with GITHUB_TOKEN gets a
+    # token whose release creation is refused (403, observed
+    # 2026-12-21). The caller workflow builds the beta in the same
+    # run via workflow_call; this script only reports the move.
+    _watch_output(True, new_base, new_nss)
 
     # 4. Open an Issue listing the upstream changes.
     lines = [
-        "Upstream moved; a beta prerelease build was triggered "
-        "automatically on `main` (channel=beta, latest upstream HEADs).",
+        "Upstream moved; a beta prerelease build runs in the same "
+        "upstream-watch run on `main` (channel=beta, latest upstream HEADs).",
         "",
         "This is a beta prerelease only; stable pins are unchanged. "
         "Flash and test it; updating the stable pins needs your "
