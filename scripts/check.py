@@ -54,6 +54,19 @@ def cmd_repo(argv):
         pub.append("publish step does not decide latest/prerelease by IS_BETA channel")
     if "$BRANCH" in wf or "BRANCH:" in wf or 'refs/heads/main" ]' in wf:
         pub.append("workflow still decides by branch (single main branch; beta on main breaks publish)")
+    # Release-notes gate (2026-12-22): previous same-channel tag must
+    # resolve or the release FAILS. The 72/35/14-beta notes silently
+    # fell back to git log -10 because "--jq -r" is invalid for gh
+    # (-r became the jq expression) and stderr was swallowed.
+    wf_code = "\n".join(l for l in wf.splitlines() if not l.lstrip().startswith("#"))
+    if "--jq -r" in wf_code:
+        pub.append("gh --jq takes the expression directly; --jq -r breaks release list (PREV_TAG root cause)")
+    if "git log -10" in wf_code:
+        pub.append("release notes must not fall back to git log -10; unresolvable PREV_TAG fails")
+    if "FAIL release-notes:" not in wf:
+        pub.append("release changelog step has no fail-closed PREV_TAG error (FAIL release-notes:)")
+    if "gh release list" in wf and "--exclude-drafts" not in wf:
+        pub.append("gh release list must exclude drafts when resolving PREV_TAG")
     report("publish", pub)
     modes = []
     for line in git("ls-files", "-s").stdout.splitlines():
