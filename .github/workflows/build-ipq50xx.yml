@@ -1203,7 +1203,12 @@ jobs:
       # anything with no user-visible effect is left out. The previous
       # release is the most recent release tag that exists as a git tag
       # in this repo (per-model tags from before the unified change
-      # count too). If none resolves, list the last 10 commits.
+      # count too). Fail closed (roy, 2026-12-22): if the previous
+      # same-channel tag cannot be resolved, or is not an ancestor of
+      # HEAD, or the interval is empty, this step FAILS naming the
+      # reason. There is no truncated fallback list: a wrong-range
+      # changelog silently repeats already-published changes and
+      # drops older ones (72/35/14-beta, 2026-12-21).
       # The full commit history stays in git; the release body is for
       # users, not a change log for developers.
       - name: Generate release changelog
@@ -1212,42 +1217,72 @@ jobs:
           set -Eeuo pipefail
           trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
           cd "$GITHUB_WORKSPACE"
+          if [ "${IS_BETA:-}" = "true" ]; then CHANNEL="beta"; else CHANNEL="stable"; fi
+          # NOTE: gh --jq takes the expression as its argument; there
+          # is no -r flag (that is standalone jq). "--jq -r '<expr>'"
+          # made -r the expression and <expr> an unknown positional
+          # argument, so this command failed on every run and the old
+          # "2>/dev/null || true" hid it (PREV_TAG always empty).
+          # stderr is captured and printed on failure, never swallowed.
+          if ! RELEASES="$(gh release list --limit 200 --exclude-drafts --json tagName,publishedAt --jq '.[] | "\(.tagName) \(.publishedAt)"' 2>/tmp/gh-release-list.err)"; then
+            echo "::error::FAIL release-notes: gh release list failed, cannot resolve previous $CHANNEL tag: $(cat /tmp/gh-release-list.err)" >&2
+            exit 1
+          fi
+          if [ -z "$RELEASES" ]; then
+            echo "::error::FAIL release-notes: gh release list returned no releases, cannot resolve previous $CHANNEL tag" >&2
+            exit 1
+          fi
           PREV_TAG=""
-          PREV_AT=""
+          SEEN_TAGS=""
+          UNRESOLVED=""
           while read -r t at; do
             [ -n "$t" ] || continue
+            SEEN_TAGS="$SEEN_TAGS $t"
             # Same channel only: stable compares to previous stable,
             # beta to previous beta. Comparing across channels made
             # main changelogs empty (latest beta already contained it).
-            case "$t" in *-beta) [ "${IS_BETA:-}" = "true" ] || continue ;; *) [ "${IS_BETA:-}" = "true" ] && continue ;; esac
-            if git rev-parse "$t" >/dev/null 2>&1; then PREV_TAG="$t"; PREV_AT="$at"; break; fi
-          done <<EOF2
-          $(gh release list --limit 50 --json tagName,publishedAt --jq -r '.[] | "\(.tagName) \(.publishedAt)"' 2>/dev/null || true)
-          EOF2
-          if [ -n "$PREV_TAG" ] && git merge-base --is-ancestor "$PREV_TAG" HEAD 2>/dev/null; then
-            RAW="$(git log "$PREV_TAG"..HEAD --pretty=format:'%s' --no-merges)"
-          elif [ -n "$PREV_TAG" ] && [ -n "$PREV_AT" ]; then
-            # Existing tags may point at a parallel main-side commit;
-            # fall back to commits since that release was published.
-            RAW="$(git log --since="$PREV_AT" HEAD --pretty=format:'%s' --no-merges)"
-          else
-            RAW="$(git log -10 --pretty=format:'%s' --no-merges)"
+            case "$t" in *-beta) [ "$CHANNEL" = "beta" ] || continue ;; *) [ "$CHANNEL" = "beta" ] && continue ;; esac
+            # Never compare against this build's own tag (re-run after
+            # a same-version release was already published).
+            [ "$t" = "${VERSION:-}" ] && continue
+            if git rev-parse --verify --quiet "refs/tags/$t^{commit}" >/dev/null; then
+              PREV_TAG="$t"; break
+            fi
+            UNRESOLVED="$UNRESOLVED $t"
+          done <<< "$RELEASES"
+          # Any unresolved same-channel tag here is newer than the
+          # resolved PREV_TAG (list is newest-first; this build's own
+          # VERSION was skipped above). Using the older tag would
+          # silently widen the interval and repeat already-published
+          # changes, so fail even though an older tag resolved.
+          if [ -n "$UNRESOLVED" ]; then
+            echo "::error::FAIL release-notes: newer $CHANNEL release tag(s) not present as local git tags (fetch-tags/checkout problem):$UNRESOLVED; refusing older tag ${PREV_TAG:-none}" >&2
+            exit 1
           fi
+          if [ -z "$PREV_TAG" ]; then
+            echo "::error::FAIL release-notes: no previous $CHANNEL release found among:$SEEN_TAGS" >&2
+            exit 1
+          fi
+          echo "=== PREV_TAG: $PREV_TAG ==="
+          if ! git merge-base --is-ancestor "$PREV_TAG" HEAD; then
+            echo "::error::FAIL release-notes: previous $CHANNEL tag $PREV_TAG is not an ancestor of HEAD $(git rev-parse HEAD); commit interval undefined, refusing date-based fallback" >&2
+            exit 1
+          fi
+          RAW="$(git log "$PREV_TAG"..HEAD --pretty=format:'%s' --no-merges)"
+          if [ -z "$RAW" ]; then
+            echo "::error::FAIL release-notes: no commits in $PREV_TAG..HEAD; empty changelog interval for $CHANNEL release ${VERSION:-unknown}" >&2
+            exit 1
+          fi
+          # Dedupe identical subjects (distinct commits, same subject
+          # text) keeping git-log order; notes must have no duplicates.
           SUMMARY=""
-          SEEN=""
-          add() {
-            case " $SEEN " in
-              *" $1 "*) return ;;
-            esac
-            SEEN="$SEEN $1"
-            SUMMARY="${SUMMARY}"$'\n'"- $2"
-          }
           while IFS= read -r subject; do
             [ -n "$subject" ] || continue
             SUMMARY="${SUMMARY}"$'\n'"- $subject"
-          done <<< "$RAW"
+          done <<< "$(printf '%s\n' "$RAW" | awk '!seen[$0]++')"
           if [ -z "$SUMMARY" ]; then
-            SUMMARY=$'\n'"- Routine update: underlying components updated to the latest, no feature changes"
+            echo "::error::FAIL release-notes: changelog empty after dedupe for $PREV_TAG..HEAD" >&2
+            exit 1
           fi
           CHANGELOG="What's new:$SUMMARY"
           {
@@ -1255,7 +1290,6 @@ jobs:
             echo "$CHANGELOG"
             echo "EOF"
           } >> "$GITHUB_ENV"
-          echo "=== PREV_TAG: ${PREV_TAG:-none} ==="
           echo "$CHANGELOG"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
