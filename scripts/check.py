@@ -101,6 +101,52 @@ def cmd_repo(argv):
         sysctl.append("diy.sh writes sysctl; files/etc/sysctl.conf overlay overwrites it")
     report("sysctl", sysctl)
 
+    # Hard gate (2026-12-22): IPv6 PD preset must stay complete in
+    # zwrt-boot, wan and lan sides. The 6018 base defaults do not
+    # delegate (dhcp.lan.dhcpv6 deleted, ra_flags=none); deleting
+    # any one preset line reintroduces that on one project only.
+    # Comment lines are stripped first so a mention in a comment
+    # cannot pass; a missing or empty file fails, never passes.
+    ipv6pd = []
+    zb = "files/etc/init.d/zwrt-boot"
+    if not os.path.exists(zb):
+        ipv6pd.append(f"{zb} missing (IPv6 PD preset gone)")
+    else:
+        code = "\n".join(l for l in open(zb, errors="ignore").read().splitlines()
+                         if not l.strip().startswith("#"))
+        if not code.strip():
+            ipv6pd.append(f"{zb} empty (IPv6 PD preset gone)")
+        for need in ("ipv6_preset() {",
+                     "[ -f /etc/zwrt-ipv6pd-done ]",
+                     "touch /etc/zwrt-ipv6pd-done",
+                     "uci set network.wan.ipv6='1'",
+                     "uci set network.wan6.proto='dhcpv6'",
+                     "uci set network.wan6.device='@wan'",
+                     "uci set network.wan6.reqaddress='try'",
+                     "uci set network.wan6.reqprefix='auto'",
+                     "uci set network.lan.ip6assign='60'",
+                     "uci set dhcp.lan.dhcpv6='server'",
+                     "uci set dhcp.lan.ra='server'",
+                     "uci set dhcp.lan.ra_slaac='1'",
+                     "uci delete dhcp.lan.ra_flags",
+                     "uci add_list dhcp.lan.ra_flags='managed-config'",
+                     "uci add_list dhcp.lan.ra_flags='other-config'",
+                     "uci commit network",
+                     "uci commit dhcp"):
+            if need not in code:
+                ipv6pd.append(f"{zb}: IPv6 PD preset line missing: {need}")
+        if "uci delete dhcp.lan.ra_flags" in code and \
+           "uci add_list dhcp.lan.ra_flags='managed-config'" in code and \
+           code.index("uci delete dhcp.lan.ra_flags") > \
+           code.index("uci add_list dhcp.lan.ra_flags='managed-config'"):
+            ipv6pd.append(f"{zb}: ra_flags delete must precede add_list "
+                          "(stale 'none' flag would survive)")
+        if not re.search(r"(?m)^start\(\) \{.*?^\tipv6_preset$.*?^\}",
+                         code, re.S):
+            ipv6pd.append(f"{zb}: start() does not call ipv6_preset")
+    report("ipv6-pd", ipv6pd)
+
+
     # Hard gates for runtime-chain faults found on device (2026-12-16):
     # require order, NSS poll, thermal ACL real path, menu/ACL pairing.
     # Falsification-tested 2026-12-16: padding past a scan window, a
