@@ -65,6 +65,10 @@ def cmd_repo(argv):
         pub.append("release notes must not fall back to git log -10; unresolvable PREV_TAG fails")
     if "FAIL release-notes:" not in wf:
         pub.append("release changelog step has no fail-closed PREV_TAG error (FAIL release-notes:)")
+    if "Upstream base updated" not in wf or "No changes in this repository since" not in wf:
+        pub.append("beta empty-interval changelog must report upstream base/NSS change, not FAIL")
+    if "empty changelog interval" not in wf:
+        pub.append("stable empty changelog interval must still FAIL")
     if "gh release list" in wf and "--exclude-drafts" not in wf:
         pub.append("gh release list must exclude drafts when resolving PREV_TAG")
     report("publish", pub)
