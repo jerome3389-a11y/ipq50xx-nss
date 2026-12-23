@@ -626,11 +626,11 @@ jobs:
           # symbols get dropped by defconfig (this failed run #2).
           rm -rf package/luci-theme-argon package/luci-app-argon-config
           echo "=== EXTRA PACKAGE: luci-theme-argon ==="
-          git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon || { echo "::error::EXTRA PACKAGE FAILED: luci-theme-argon (clone)"; exit 1; }
+          git clone --depth 1 --branch master https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon || { echo "::error::EXTRA PACKAGE FAILED: luci-theme-argon (clone)"; exit 1; }
           git -C package/luci-theme-argon log --oneline -1
           echo "ARGON_THEME_COMMIT=$(git -C package/luci-theme-argon rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "=== EXTRA PACKAGE: luci-app-argon-config ==="
-          git clone --depth 1 https://github.com/jerrykuku/luci-app-argon-config.git package/luci-app-argon-config || { echo "::error::EXTRA PACKAGE FAILED: luci-app-argon-config (clone)"; exit 1; }
+          git clone --depth 1 --branch master https://github.com/jerrykuku/luci-app-argon-config.git package/luci-app-argon-config || { echo "::error::EXTRA PACKAGE FAILED: luci-app-argon-config (clone)"; exit 1; }
           git -C package/luci-app-argon-config log --oneline -1
           echo "ARGON_CONFIG_COMMIT=$(git -C package/luci-app-argon-config rev-parse HEAD)" >> "$GITHUB_ENV"
           # Third-party-sources ledger (upstream-style): a file in
