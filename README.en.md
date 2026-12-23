@@ -22,7 +22,7 @@ Check the board, not just the model name: CR8808 comes in both M79A and M81.
 
 ## Flashing
 
-First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept) or the sysupgrade image; with 256 MB RAM, do not manually upload a large image in LuCI. Two ways to flash:
+First install flashes `factory.ubi` in the U-Boot web page (192.168.10.1) and resets settings — back up first. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept); with 256 MB RAM, do not manually upload a large image in LuCI. Two ways to flash:
 - U-Boot web page, factory.ubi: the two system slots merge into one big partition. Only ZWRT remains, more space. Stock system is gone.
 - In shell: flash one slot, leave the other. Which slot boots is set by the flag_boot_rootfs variable; change it manually and reboot.
 Do not use stock recovery.
@@ -39,10 +39,11 @@ Public defaults — change them right after flashing.
 
 ## Building
 
-Base [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) (`c3po-tag-8021q`, pinned), kernel 6.18, NSS firmware 12.5. Manual dispatch, or automatic beta builds when upstream moves (checked Mondays); `main` publishes stable, `test` publishes beta.
+Base [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) (`c3po-tag-8021q`, pinned), kernel 6.18, NSS firmware 12.5. Single branch `main`; the `channel` input selects stable or beta. Manual dispatch builds stable; upstream moves trigger automatic beta builds (checked Mondays).
 
 | Input | Options | Default |
 |---|---|---|
+| `channel` | `stable` / `beta` | `stable` |
 | `firmware` | `12.5` / `12.2` | `12.5` |
 | `device` | `all` / `M79A` / `M81` | `all` |
 
@@ -58,10 +59,7 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 
 | Known issue | Severity | Scope |
 |---|---|---|
-| Online update check works, online upgrade XHR timeout (background-script fix pushed, not device-verified) | medium | online upgrade |
 | Old devices WiFi disconnect `excessive missing ACKs`, new devices fine. Tried, ineffective: multicast-to-unicast off, 802.11k/v off, channel change, uplink OFDMA/MU-MIMO disable patch and TQM firmware-drop patch (both tested ineffective on IPQ6018, removed); interference and weak signal excluded; `disassoc_low_ack 0` only changes the log. Suspected ath11k driver / closed radio firmware compatibility, unfixable | low | old device WiFi |
-| `block: unable to load configuration (fstab: Entry not found)` | 无 | 日志 |
-| Online update check works, online upgrade XHR timeout (background-script fix pushed, not device-verified) | medium | online upgrade |
 | `block: unable to load configuration (fstab: Entry not found)` | none | log |
 | `hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied`: netifd creates the directory, unprivileged hostapd cannot remove it | none | log only; WiFi unaffected |
 | `procd: Got unexpected signal 1`: SIGHUP reload | none | log only |
