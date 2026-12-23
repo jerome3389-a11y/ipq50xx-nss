@@ -114,6 +114,42 @@ def cmd_repo(argv):
         sysctl.append("diy.sh writes sysctl; files/etc/sysctl.conf overlay overwrites it")
     report("sysctl", sysctl)
 
+    # Hard gate (2026-12-23): every third-party package source
+    # tracks master. The ipq60xx luci feed on openwrt-25.12 lagged
+    # sing-box latest (homeproxy legacy sniff fields, removed in
+    # sing-box 1.13, client mode failed to start). Exempt: the
+    # pinned NSS core feed and the base tree (not packages), and
+    # repos whose default branch is main with no master branch
+    # (qosmio/sqm-scripts-nss, NONGFAH/luci-app-athena-led).
+    ms = []
+    MAIN_DEFAULT = ("sqm-scripts-nss", "luci-app-athena-led")
+    if not os.path.exists("feeds.conf"):
+        ms.append("feeds.conf missing (master-sources gate cannot pass empty)")
+    else:
+        for line in open("feeds.conf"):
+            line = line.strip()
+            if not line.startswith("src-git "): continue
+            parts = line.split()
+            name = parts[1] if len(parts) > 1 else "?"
+            url = parts[2] if len(parts) > 2 else ""
+            if name in ("nss", "nss_packages"): continue
+            want = ";main" if any(k in url for k in MAIN_DEFAULT) else ";master"
+            if not url.endswith(want):
+                ms.append(f"feeds.conf {name} not on {want[1:]}: {url}")
+    for src in ("scripts/diy.sh", WORKFLOW):
+        if not os.path.exists(src): continue
+        for line in open(src, errors="ignore"):
+            code = line.split("#", 1)[0]
+            m = re.search(r"fetch_source\s+(\S+).*?\s(master|main|openwrt-[\w.]+)\s+\w+_COMMIT", code)
+            if m:
+                want = "main" if any(k in m.group(1) for k in MAIN_DEFAULT) else "master"
+                if m.group(2) != want:
+                    ms.append(f"{src} fetch_source {m.group(1)} branch {m.group(2)} != {want}")
+            if "git clone" in code and ("package/" in code or "immortalwrt/luci" in code):
+                if "--branch master" not in code:
+                    ms.append(f"{src} package clone not --branch master: {code.strip()[:100]}")
+    report("master-sources", ms)
+
     # Hard gate (2026-12-22): IPv6 PD preset must stay complete in
     # zwrt-boot, wan and lan sides. The 6018 base defaults do not
     # delegate (dhcp.lan.dhcpv6 deleted, ra_flags=none); deleting
