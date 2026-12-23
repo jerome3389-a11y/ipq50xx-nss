@@ -1205,7 +1205,7 @@ jobs:
       # in this repo (per-model tags from before the unified change
       # count too). Fail closed (roy, 2026-12-22): if the previous
       # same-channel tag cannot be resolved, or is not an ancestor of
-      # HEAD, or the interval is empty, this step FAILS naming the
+      # HEAD, this step FAILS naming the
       # reason. There is no truncated fallback list: a wrong-range
       # changelog silently repeats already-published changes and
       # drops older ones (72/35/14-beta, 2026-12-21).
@@ -1269,17 +1269,37 @@ jobs:
             exit 1
           fi
           RAW="$(git log "$PREV_TAG"..HEAD --pretty=format:'%s' --no-merges)"
-          if [ -z "$RAW" ]; then
-            echo "::error::FAIL release-notes: no commits in $PREV_TAG..HEAD; empty changelog interval for $CHANNEL release ${VERSION:-unknown}" >&2
-            exit 1
-          fi
-          # Dedupe identical subjects (distinct commits, same subject
-          # text) keeping git-log order; notes must have no duplicates.
           SUMMARY=""
-          while IFS= read -r subject; do
-            [ -n "$subject" ] || continue
-            SUMMARY="${SUMMARY}"$'\n'"- $subject"
-          done <<< "$(printf '%s\n' "$RAW" | awk '!seen[$0]++')"
+          if [ -z "$RAW" ]; then
+            # Empty repo interval: beta builds trigger on upstream
+            # movement with no new commit here, so the Update section
+            # reports the upstream change (pinned -> built refs)
+            # instead of failing. Stable keeps failing: an empty
+            # stable interval means nothing to release.
+            if [ "$CHANNEL" != "beta" ]; then
+              echo "::error::FAIL release-notes: no commits in $PREV_TAG..HEAD; empty changelog interval for $CHANNEL release ${VERSION:-unknown}" >&2
+              exit 1
+            fi
+            BASE_PIN="$(grep -A4 'base_ref:' .github/workflows/build-*.yml | grep -oE '[0-9a-f]{40}' | head -1)"
+            NSS_PIN="$(grep -oE 'src-git nss(_packages)? [^ ]+\^[0-9a-f]{40}' feeds.conf | grep -oE '[0-9a-f]{40}' | head -1)"
+            if [ -n "${BASE_REF:-}" ] && [ "$BASE_REF" != "$BASE_PIN" ]; then
+              SUMMARY="${SUMMARY}"$'\n'"- Upstream base updated: ${BASE_PIN:0:12} -> ${BASE_REF:0:12}"
+            fi
+            if [ -n "${NSS_REF:-}" ] && [ "$NSS_REF" != "$NSS_PIN" ]; then
+              SUMMARY="${SUMMARY}"$'\n'"- Upstream NSS feed updated: ${NSS_PIN:0:12} -> ${NSS_REF:0:12}"
+            fi
+            if [ -z "$SUMMARY" ]; then
+              SUMMARY=$'\n'"- Upstream rebuild (base ${BASE_REF:0:12}, NSS ${NSS_REF:-$NSS_PIN}); no upstream ref change"
+            fi
+            SUMMARY="${SUMMARY}"$'\n'"- No changes in this repository since $PREV_TAG"
+          else
+            # Dedupe identical subjects (distinct commits, same
+            # subject text) keeping git-log order; no duplicates.
+            while IFS= read -r subject; do
+              [ -n "$subject" ] || continue
+              SUMMARY="${SUMMARY}"$'\n'"- $subject"
+            done <<< "$(printf '%s\n' "$RAW" | awk '!seen[$0]++')"
+          fi
           if [ -z "$SUMMARY" ]; then
             echo "::error::FAIL release-notes: changelog empty after dedupe for $PREV_TAG..HEAD" >&2
             exit 1
@@ -1292,6 +1312,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "$CHANGELOG"
         env:
+          BASE_REF: ${{ inputs.base_ref }}
+          NSS_REF: ${{ inputs.nss_ref }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create draft release
