@@ -315,6 +315,30 @@ def cmd_repo(argv):
                     and "immortalwrt.git openwrt" not in line):
                 residue.append(f"{p}:{i}: package clone on old branch: "
                                f"{line.strip()[:100]}")
+    # Slim residue (2026-12-24): workflow required-sym lists must not
+    # demand a slim-banned package (60xx trial failed FORK FEATURE
+    # MISSING ca-certificates after slimming deleted it). Parse only
+    # 'for sym in ...; do' blocks (continuations joined); comments
+    # and sed-strip lines mentioning banned names are not demands.
+    _banned_syms = ['wget-ssl', 'libopenssl3']
+    _wf_lines = wf.splitlines()
+    _i = 0
+    while _i < len(_wf_lines):
+        _m = re.search(r"for sym in\s+(.*)", _wf_lines[_i])
+        if not _m or _wf_lines[_i].lstrip().startswith("#"):
+            _i += 1
+            continue
+        _start = _i + 1
+        _chunk = _m.group(1)
+        while "; do" not in _chunk and _i + 1 < len(_wf_lines):
+            _i += 1
+            _chunk += " " + _wf_lines[_i].strip()
+        _chunk = _chunk.split("; do")[0]
+        for _tok in _chunk.replace("\\", " ").split():
+            if _tok in _banned_syms:
+                residue.append(f"{WORKFLOW}:{_start}: workflow required-sym "
+                               f"list demands slim-banned package: {_tok}")
+        _i += 1
     report("policy-residue", residue)
 
     trial = []
