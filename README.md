@@ -22,7 +22,7 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 ## 刷机
 
-首次安装走 U-Boot 网页（192.168.10.1）刷 `factory.ubi`，不保留配置，先备份。升级用 LuCI 刷机页的固件更新（一键下载刷入，保留配置）或 sysupgrade 镜像；256 MB 内存小，不要在 LuCI 手动上传大镜像。分区两种刷法：
+首次安装走 U-Boot 网页（192.168.10.1）刷 `factory.ubi`，不保留配置，先备份。升级用 LuCI 刷机页的固件更新（一键下载刷入，保留配置）；256 MB 内存小，不要在 LuCI 手动上传大镜像。分区两种刷法：
 - U-Boot 网页刷 factory.ubi：两个系统分区合成一个大分区，只剩 ZWRT，空间大。原厂系统没了。
 - shell 里刷：刷进一个分区，另一个不动。启动哪个分区由环境变量 flag_boot_rootfs 决定，手动改，改完重启。
 别走原厂 recovery。
@@ -39,10 +39,11 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 ## 编译
 
-底包 [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)（`c3po-tag-8021q`，pinned），内核 6.18，NSS 固件 12.5。手动触发或上游变动自动构建测试版（每周一检查）；`main` 出正式版，`test` 出测试版。
+底包 [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)（`c3po-tag-8021q`，pinned），内核 6.18，NSS 固件 12.5。单分支 `main`，构建时以 `channel` 输入选正式版（stable）或测试版（beta）；手动触发为正式版，上游变动时自动构建测试版（每周一检查）。
 
 | 输入 | 可选值 | 默认 |
 |---|---|---|
+| `channel` | `stable` / `beta` | `stable` |
 | `firmware` | `12.5` / `12.2` | `12.5` |
 | `device` | `all` / `M79A` / `M81` | `all` |
 
@@ -58,7 +59,6 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 | 已知问题 | 严重程度 | 影响范围 |
 |---|---|---|
-| 在线升级可用；刷机重启时曾误报 XHR 失败，修复已推未实机验证 | 低 | 在线升级 |
 | 老设备 WiFi 断连 `excessive missing ACKs`，新设备正常。已试无效：关组播转单播、关 802.11k/v、换信道、上行 OFDMA/MU-MIMO 禁用补丁、TQM 固件丢帧补丁（均 IPQ6018 实测无效已撤）；已排除干扰、弱信号；`disassoc_low_ack 0` 只改日志不治断。疑 ath11k 驱动/闭源射频固件兼容，无法解决 | 低 | 老设备 WiFi |
 | `block: unable to load configuration (fstab: Entry not found)` | 无 | 日志 |
 | `hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied`，netifd 建目录、hostapd 降权后删不掉 | 无 | 日志；WiFi 不受影响 |
