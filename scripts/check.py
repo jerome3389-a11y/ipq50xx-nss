@@ -8,8 +8,10 @@
   check.py verify <images...>                    built image structure
   check.py filter-noise                          stdin noise filter (pipe)
   check.py upstream-watch                        weekly upstream move -> beta
+  check.py prepush                               real-repo full gate before push
+  check.py dep-closure [openwrt]                 selected-package dependency closure
 """
-import base64, glob, json, os, re, struct, subprocess, sys, tarfile
+import base64, glob, hashlib, json, os, re, struct, subprocess, sys, tarfile
 import urllib.error, urllib.parse, urllib.request
 from datetime import date
 
@@ -285,6 +287,70 @@ def cmd_repo(argv):
     for pat in re.findall(r'^\s+(\S+\*(?:factory|sysupgrade)\S*)\) echo', wf, re.M):
         if not pat.startswith("ZWRT-*-"): rel.append(f"FILE_LIST pattern not ZWRT-*-: {pat}")
     report("release-name", rel)
+
+    # Hard gates (2026-12-23, three-failure review): mechanisms
+    # 2/3-wiring/4/5. Master-izing feeds failed three times in the
+    # formal pipeline because (2) the old branch value survived in
+    # a second gate, (3) no dependency closure was checked before
+    # compiling, (4) no trial build preceded the formal two-device
+    # run, (5) Diagnose died on cd before printing anything.
+    residue = []
+    scan = ["feeds.conf", WORKFLOW, "scripts/check.py"]
+    if os.path.exists("scripts/diy.sh"): scan.append("scripts/diy.sh")
+    if os.path.isdir("configs"):
+        scan += [f"configs/{f}" for f in sorted(os.listdir("configs"))
+                 if f.endswith(".config")]
+    if not os.path.exists("feeds.conf"):
+        residue.append("feeds.conf missing (residue scan cannot pass empty)")
+    for p in scan:
+        if not os.path.exists(p):
+            residue.append(f"{p} missing (residue scan cannot pass empty)")
+            continue
+        for i, line in enumerate(open(p, errors="ignore"), 1):
+            if line.lstrip().startswith("#"): continue
+            if re.search(r";openwrt-[0-9]", line):
+                residue.append(f"{p}:{i}: old feed-branch policy residue: "
+                               f"{line.strip()[:100]}")
+            if (re.search(r"--branch\s+openwrt-[0-9]", line)
+                    and "immortalwrt.git openwrt" not in line):
+                residue.append(f"{p}:{i}: package clone on old branch: "
+                               f"{line.strip()[:100]}")
+    report("policy-residue", residue)
+
+    trial = []
+    if wf.count("      trial:") < 2:
+        trial.append("workflow trial input missing in dispatch/call "
+                     "(Actions trial-build gate gone)")
+    rel_head = wf.split("\n  release:", 1)[1].split("steps:", 1)[0] \
+        if "\n  release:" in wf else ""
+    if "!inputs.trial" not in rel_head:
+        trial.append("release job does not exclude trial builds "
+                     "(trial must never publish)")
+    report("trial-build", trial)
+
+    depw = []
+    if "check.py dep-closure openwrt" not in wf:
+        depw.append("workflow has no dep-closure step before compiling "
+                    "(dependency closure table gate gone)")
+    report("dep-closure-wired", depw)
+
+    diag = []
+    m = re.search(r"- name: Diagnose failure\n(.*?)(?=\n  release:|\Z)",
+                  wf, re.S)
+    if not m:
+        diag.append("Diagnose failure step missing")
+    else:
+        block = m.group(1)
+        guarded = ("[ -d openwrt ]" in block or "[ ! -d openwrt ]" in block
+                   or "cd openwrt ||" in block)
+        if not guarded:
+            diag.append("Diagnose step cds into openwrt unguarded; a "
+                        "pre-clone failure makes Diagnose itself fail "
+                        "and masks the main failure")
+        if "set +e" not in block and "|| true" not in block:
+            diag.append("Diagnose step can fail itself (no set +e / || true)")
+    report("diagnose-tolerant", diag)
+
     failed = [n for n, p in results if p]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -292,6 +358,17 @@ def cmd_repo(argv):
             f.write("## Repo check\n\n| Check | Result |\n|---|---|\n")
             for n, p in results:
                 f.write(f"| {n} | {'FAIL: ' + '; '.join(p) if p else 'PASS'} |\n")
+
+    state_files = [WORKFLOW, "feeds.conf", "scripts/check.py"]
+    if os.path.isdir("configs"):
+        state_files += [f"configs/{f}" for f in sorted(os.listdir("configs"))
+                        if f.endswith(".config")]
+    _h = hashlib.sha256()
+    _n = 0
+    for p in sorted(state_files):
+        if os.path.exists(p):
+            _h.update(p.encode()); _h.update(open(p, "rb").read()); _n += 1
+    print(f"STATE repo-check files={_n} sha256={_h.hexdigest()}")
     print("REPO CHECK:", "FAIL " + ",".join(failed) if failed else "ALL PASS")
     return 1 if failed else 0
 
@@ -841,6 +918,161 @@ def cmd_upstream_watch(argv):
     return _watch_main()
 
 
+
+def cmd_prepush(argv):
+    """Mechanism 1 (2026-12-23): before pushing, run the FULL repo
+    gate on the REAL tree and record the checked state (STATE line
+    from cmd_repo). A synthetic/incomplete tree fails here instead
+    of passing mutation tests that never touched real files."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    required = ["feeds.conf", "configs", "files", ".github/workflows",
+                "scripts/check.py"]
+    missing = [r for r in required
+               if not os.path.exists(os.path.join(root, r))]
+    cfg = os.path.join(root, "configs")
+    if os.path.isdir(cfg) and not any(f.endswith(".config")
+                                      for f in os.listdir(cfg)):
+        missing.append("configs/*.config (none)")
+    if missing:
+        print("FAIL prepush: incomplete/synthetic tree, real-repo "
+              f"full gate cannot run: {', '.join(missing)}")
+        return 1
+    rc = cmd_repo(argv)
+    print("PREPUSH:", "FAIL push blocked" if rc
+          else "PASS real-repo full gate")
+    return rc
+
+
+def cmd_dep_closure(argv):
+    """Mechanism 3 (2026-12-23): dependency closure table for the
+    packages the device configs explicitly select, against the
+    actual feed tree. Catches the run-51236859853 class statically:
+    a selected package whose config defaults select a package that
+    needs a target capability this router lacks (ffmpeg LIBDRM ->
+    libdrm -> VIDEO_SUPPORT), unless the device config explicitly
+    turns that config symbol off. Unindexed packages (generated
+    variants) are listed, not failed; an empty index or empty
+    selection fails. Static narrowing only -- the trial build
+    (mechanism 4) is the compile proof."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tree = argv[1] if len(argv) > 1 else "openwrt"
+    if not os.path.isabs(tree):
+        tree = os.path.join(os.getcwd(), tree)
+    cfgdir = os.path.join(root, "configs")
+    configs = sorted(f for f in os.listdir(cfgdir)
+                     if f.endswith(".config")) if os.path.isdir(cfgdir) else []
+    if not configs:
+        print("FAIL dep-closure: no configs/*.config (cannot pass empty)")
+        return 1
+    if not os.path.isdir(tree):
+        print(f"FAIL dep-closure: feed tree missing: {tree}")
+        return 1
+    CAPS = ("@VIDEO_SUPPORT", "@DISPLAY_SUPPORT")
+    index = {}          # pkg -> {"deps": [...], "caps": [...]}
+    default_selects = {}  # pkg -> [(config_sym, selected_pkg)]
+    mkfiles = []
+    for base in (os.path.join(tree, "feeds"), os.path.join(tree, "package")):
+        for dirpath, _dirs, files in os.walk(base):
+            if "Makefile" in files:
+                mkfiles.append(os.path.join(dirpath, "Makefile"))
+            for f in files:
+                if f.endswith(".mk"):
+                    mkfiles.append(os.path.join(dirpath, f))
+    for mk in mkfiles:
+        try:
+            text = open(mk, errors="ignore").read()
+        except OSError:
+            continue
+        text = text.replace("\\\n", " ")
+        for name, is_cfg, body in re.findall(
+                r"define (?:Package|KernelPackage)/([A-Za-z0-9_.+-]+)"
+                r"(/config)?\n(.*?)\nendef", text, re.S):
+            pkg = name
+            if is_cfg:
+                for sym, chunk in re.findall(
+                        r"(?m)^\s*config\s+([A-Z0-9_]+)\s*$(.*?)(?=^\s*config\s|\Z)",
+                        body, re.S):
+                    if re.search(r"(?m)^\s*default\s+y\b", chunk):
+                        for sel in re.findall(r"select\s+PACKAGE_([A-Za-z0-9_.+-]+)",
+                                              chunk):
+                            default_selects.setdefault(pkg, []).append((sym, sel))
+                continue
+            entry = index.setdefault(pkg, {"deps": [], "caps": []})
+            dm = re.search(r"(?m)^\s*DEPENDS\s*[:+]?=\s*(.*)$", body)
+            if dm:
+                for tok in dm.group(1).split():
+                    if tok in CAPS:
+                        entry["caps"].append(tok)
+                    elif tok.startswith(("+", "@")) or re.match(
+                            r"^[A-Za-z0-9_.+-]+$", tok):
+                        entry["deps"].append(tok)
+            pm = re.search(r"(?m)^\s*PROVIDES\s*[:+]?=\s*(.*)$", body)
+            if pm:
+                for alias in pm.group(1).split():
+                    index.setdefault(alias, entry)
+    if not index:
+        print("FAIL dep-closure: package index empty (no feed Makefiles)")
+        return 1
+    problems = []
+    for cfgname in configs:
+        text = open(os.path.join(cfgdir, cfgname)).read()
+        selected = sorted(set(re.findall(
+            r"(?m)^CONFIG_PACKAGE_([A-Za-z0-9_.+-]+)=y$", text)))
+        off = set(re.findall(r"(?m)^# CONFIG_([A-Z0-9_]+) is not set$", text))
+        if not selected:
+            problems.append(f"configs/{cfgname}: no package selected "
+                            "(dep-closure cannot pass empty)")
+            continue
+        reached, queue, unindexed = set(), list(selected), set()
+        while queue:
+            pkg = queue.pop()
+            if pkg in reached:
+                continue
+            reached.add(pkg)
+            entry = index.get(pkg)
+            if entry is None:
+                unindexed.add(pkg)
+                continue
+            for cap in entry["caps"]:
+                problems.append(
+                    f"configs/{cfgname}: {pkg} needs {cap}, absent on "
+                    "this router target (unselectable, defconfig drops it)")
+            for tok in entry["deps"]:
+                dep = tok.lstrip("+")
+                if ":" in dep:
+                    cond, dep = dep.split(":", 1)
+                    if cond.replace("PACKAGE_", "") in off or cond in off:
+                        continue
+                if dep.startswith("@") or "$" in dep:
+                    continue
+                queue.append(dep)
+            for sym, sel in default_selects.get(pkg, []):
+                if sym in off:
+                    continue
+                sel_entry = index.get(sel)
+                if sel_entry and sel_entry["caps"]:
+                    problems.append(
+                        f"configs/{cfgname}: {pkg} config {sym} defaults "
+                        f"on and selects {sel} needing "
+                        f"{','.join(sel_entry['caps'])}, absent on this "
+                        f"target; turn CONFIG_{sym} off explicitly or "
+                        "the package is unselectable")
+                queue.append(sel)
+        print(f"DEP-CLOSURE configs/{cfgname}: selected={len(selected)} "
+              f"reached={len(reached)} unindexed={len(unindexed)}")
+        for pkg in selected:
+            entry = index.get(pkg)
+            deps = ",".join(entry["deps"]) if entry else "(unindexed)"
+            print(f"  {pkg} -> {deps}")
+        if unindexed:
+            print(f"  unindexed (generated variants, listed not failed): "
+                  f"{','.join(sorted(unindexed))}")
+    for p in problems:
+        print(f"FAIL dep-closure: {p}")
+    print("DEP-CLOSURE:", "FAIL" if problems else "PASS")
+    return 1 if problems else 0
+
+
 COMMANDS = {
     "repo": cmd_repo,
     "patches": cmd_patches,
@@ -849,6 +1081,8 @@ COMMANDS = {
     "verify": cmd_verify,
     "filter-noise": cmd_filter_noise,
     "upstream-watch": cmd_upstream_watch,
+    "prepush": cmd_prepush,
+    "dep-closure": cmd_dep_closure,
 }
 
 if __name__ == "__main__":
