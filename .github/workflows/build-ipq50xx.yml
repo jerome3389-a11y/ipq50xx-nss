@@ -56,6 +56,12 @@ on:
         required: true
         default: "17d00f4a1b096698ca703a4c41ba651b0ba40ac9"
 
+      trial:
+        description: "Trial build: representative device only, no release. Cross-generation changes (feed/base) trial first; formal build only after trial success"
+        required: false
+        default: false
+        type: boolean
+
   workflow_call:
     inputs:
       channel:
@@ -79,6 +85,11 @@ on:
         default: "17d00f4a1b096698ca703a4c41ba651b0ba40ac9"
         type: string
 
+      trial:
+        required: false
+        default: false
+        type: boolean
+
 permissions:
   contents: write
   actions: write
@@ -96,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.device == 'M79A' && '[{"device":"xiaomi_cr8806"}]' || inputs.device == 'M81' && '[{"device":"xiaomi_cr8808"}]' || '[{"device":"xiaomi_cr8806"},{"device":"xiaomi_cr8808"}]') }}
+        include: ${{ fromJSON(inputs.trial && '[{"device":"xiaomi_cr8806"}]' || inputs.device == 'M79A' && '[{"device":"xiaomi_cr8806"}]' || inputs.device == 'M81' && '[{"device":"xiaomi_cr8808"}]' || '[{"device":"xiaomi_cr8806"},{"device":"xiaomi_cr8808"}]') }}
     name: Build ${{ matrix.device }} (NSS FW ${{ inputs.firmware }})
     runs-on: ubuntu-24.04
     permissions:
@@ -808,6 +819,9 @@ jobs:
       - name: Patch check (before compiling)
         run: python3 scripts/check.py patches openwrt
 
+      - name: Dependency closure check (before compiling)
+        run: python3 scripts/check.py dep-closure openwrt
+
       - name: Download sources
         timeout-minutes: 90
         env:
@@ -1093,7 +1107,7 @@ jobs:
     # Run when at least one device built; a single-device run
     # (device = M79A or M81) still gets a release with just that
     # device's file.
-    if: always() && needs.build.result == 'success'
+    if: always() && needs.build.result == 'success' && !inputs.trial
     runs-on: ubuntu-24.04
     # Serialize release creation: two runs must never publish at the
     # same time (the changelog reads the latest release tag).
