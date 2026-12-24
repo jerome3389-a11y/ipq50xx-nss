@@ -558,6 +558,10 @@ def cmd_artifact(argv):
             manifest.add(line.split(" - ")[0].strip())
     check("manifest-nonempty", len(manifest) > 50, f"{len(manifest)} packages")
     _banned = {'wget-ssl', 'libopenssl3'}
+    # Result gates (2026-12-24, guard class C): assert the shipped
+    # result, not upstream Makefile shape. Empty/missing = FAIL.
+    check("result:uclient-fetch-in-manifest", "uclient-fetch" in manifest)
+    check("result:wget-ssl-absent", "wget-ssl" not in manifest)
     check("slim-banned-absent", not (_banned & manifest), "present: " + ",".join(sorted(_banned & manifest)))
     # selected packages present in manifest (skip virtual/config-only)
     cfg = open(f"{ow}/.config", errors="ignore").read() if os.path.exists(f"{ow}/.config") else ""
