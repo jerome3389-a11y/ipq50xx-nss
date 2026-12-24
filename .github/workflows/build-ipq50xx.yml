@@ -231,6 +231,7 @@ jobs:
           ' "$mirror_file" > "$mirror_file.tmp"
           mv "$mirror_file.tmp" "$mirror_file"
           sed -i '/raw\.gitmirror\.com/d' scripts/download.pl
+          ! grep -q 'raw\.gitmirror\.com' scripts/download.pl || { echo "::error::gitmirror mirror still in download.pl after sed"; exit 1; }
 
       - name: Install custom devices
         run: |
@@ -381,7 +382,7 @@ jobs:
           # tree's feeds.conf.default before running ./scripts/feeds
           # update.
           cp ../feeds.conf feeds.conf
-          if [ -n "${{ inputs.nss_ref }}" ]; then sed -i -E "s#^(src-git nss(_packages)? [^ ^]+)\^[0-9a-f]{40}#\1^${{ inputs.nss_ref }}#" feeds.conf; grep "^src-git nss" feeds.conf; fi
+          if [ -n "${{ inputs.nss_ref }}" ]; then sed -i -E "s#^(src-git nss(_packages)? [^ ^]+)\^[0-9a-f]{40}#\1^${{ inputs.nss_ref }}#" feeds.conf; grep -Eq "^src-git nss(_packages)? [^ ]+\^${{ inputs.nss_ref }}$" feeds.conf || { echo "::error::nss_ref injection failed: feeds.conf nss pin != inputs.nss_ref"; exit 1; }; grep "^src-git nss" feeds.conf; fi
           # Log precision: print the feed sources, so the log alone
           # shows the feed state for this run.
           echo "=== FEED SOURCES ==="
@@ -741,6 +742,7 @@ jobs:
           if [ "$FIRMWARE" = "12.2" ]; then
             sed -i 's/^CONFIG_NSS_FIRMWARE_VERSION_12_5=y/# CONFIG_NSS_FIRMWARE_VERSION_12_5 is not set/' .config
             echo 'CONFIG_NSS_FIRMWARE_VERSION_12_2=y' >> .config
+            grep -qx '# CONFIG_NSS_FIRMWARE_VERSION_12_5 is not set' .config && grep -qx 'CONFIG_NSS_FIRMWARE_VERSION_12_2=y' .config || { echo "::error::NSS firmware swap failed: 12.5 off / 12.2 on not in .config"; exit 1; }
           fi
           make defconfig 2>&1 | python3 ../scripts/check.py filter-noise
           # Fail fast if defconfig silently dropped a required symbol.
@@ -1010,8 +1012,10 @@ jobs:
           cd openwrt
           FACTORY="$(ls bin/targets/qualcommax/ipq50xx/*"${{ matrix.device }}"*factory.ubi 2>/dev/null | head -1 || true)"
           test -n "$FACTORY" || { echo "::error::FACTORY IMAGE MISSING"; exit 1; }
-          echo "=== VERIFY FACTORY IMAGE: $FACTORY ==="
-          python3 ../scripts/check.py verify "$FACTORY"
+          SYSUPGRADE="$(ls bin/targets/qualcommax/ipq50xx/*"${{ matrix.device }}"*sysupgrade.bin 2>/dev/null | head -1 || true)"
+          test -n "$SYSUPGRADE" || { echo "::error::SYSUPGRADE IMAGE MISSING"; exit 1; }
+          echo "=== VERIFY IMAGES: $FACTORY $SYSUPGRADE ==="
+          python3 ../scripts/check.py verify "$FACTORY" "$SYSUPGRADE"
           echo "=== FACTORY IMAGE OK ==="
 
       # Release files: factory.ubi (U-Boot first install) and
