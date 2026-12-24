@@ -212,9 +212,19 @@ ipv6_preset() {
 	uci add_list dhcp.lan.ra_flags='managed-config'
 	uci add_list dhcp.lan.ra_flags='other-config'
 	uci commit dhcp || return 0
-	touch /etc/zwrt-ipv6pd-done
-	/etc/init.d/network reload >/dev/null 2>&1
-	/etc/init.d/odhcpd restart >/dev/null 2>&1
+	# Marker last, only on success: writing it before the reload
+	# (and silencing failures) made a failed apply permanent --
+	# preset marked done, PD defaults never took effect, no retry.
+	# On failure: log, no marker, next boot retries the whole preset.
+	if ! /etc/init.d/network reload; then
+		echo "zwrt-boot: ipv6_preset network reload failed; will retry next boot" >&2
+		return 1
+	fi
+	if ! /etc/init.d/odhcpd restart; then
+		echo "zwrt-boot: ipv6_preset odhcpd restart failed; will retry next boot" >&2
+		return 1
+	fi
+	touch /etc/zwrt-ipv6pd-done || return 1
 }
 
 version_sync() {
