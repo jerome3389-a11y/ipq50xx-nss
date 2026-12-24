@@ -562,6 +562,8 @@ def cmd_artifact(argv):
     # result, not upstream Makefile shape. Empty/missing = FAIL.
     check("result:uclient-fetch-in-manifest", "uclient-fetch" in manifest)
     check("result:wget-ssl-absent", "wget-ssl" not in manifest)
+    check("result:luci-app-adblock-in-manifest", "luci-app-adblock" in manifest)
+    check("result:luci-i18n-adblock-zh-cn-in-manifest", "luci-i18n-adblock-zh-cn" in manifest)
     check("slim-banned-absent", not (_banned & manifest), "present: " + ",".join(sorted(_banned & manifest)))
     # selected packages present in manifest (skip virtual/config-only)
     cfg = open(f"{ow}/.config", errors="ignore").read() if os.path.exists(f"{ow}/.config") else ""
