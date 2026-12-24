@@ -18,11 +18,16 @@ if [ "$4" != bg ]; then
 	fi
 	echo starting > "$STATUS"
 	: > "$LOG"
-	"$0" "$1" "$2" "$3" bg </dev/null >>"$LOG" 2>&1 &
-	echo $! > "$LOCK/pid"
+	setsid "$0" "$1" "$2" "$3" bg </dev/null >>"$LOG" 2>&1 &
+	i=0
+	while [ ! -s "$LOCK/pid" ] && [ "$(cat "$STATUS" 2>/dev/null)" = starting ] && [ "$i" -lt 5 ]; do
+		sleep 1; i=$((i+1))
+	done
+	[ -s "$LOCK/pid" ] || [ "$(cat "$STATUS" 2>/dev/null)" != starting ] || { echo "failed spawn" > "$STATUS"; rm -rf "$LOCK"; exit 1; }
 	exit 0
 fi
 
+echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK"; [ "$KEEP" = 1 ] || rm -f /tmp/firmware.bin' EXIT
 rm -f /tmp/firmware.bin
 free_kb=$(df -k /tmp | awk 'NR==2{print $4}')
