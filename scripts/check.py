@@ -199,6 +199,22 @@ def cmd_repo(argv):
         if not re.search(r"(?m)^start\(\) \{.*?^\tipv6_preset$.*?^\}",
                          code, re.S):
             ipv6pd.append(f"{zb}: start() does not call ipv6_preset")
+        # Marker order (2026-12-24): touch must follow a successful
+        # network reload + odhcpd restart, failures logged, or a
+        # failed apply is marked done forever with no retry.
+        for need in ("if ! /etc/init.d/network reload; then",
+                     "if ! /etc/init.d/odhcpd restart; then",
+                     "will retry next boot"):
+            if need not in code:
+                ipv6pd.append(f"{zb}: ipv6_preset failure handling missing: {need}")
+        if all(s in code for s in ("touch /etc/zwrt-ipv6pd-done",
+                                   "/etc/init.d/network reload",
+                                   "/etc/init.d/odhcpd restart")) and \
+           code.index("touch /etc/zwrt-ipv6pd-done") < \
+           max(code.index("/etc/init.d/network reload"),
+               code.index("/etc/init.d/odhcpd restart")):
+            ipv6pd.append(f"{zb}: ipv6pd marker written before reload/restart "
+                          "(failed apply would never retry)")
     report("ipv6-pd", ipv6pd)
 
 
