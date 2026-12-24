@@ -69,4 +69,4 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 | `overlayfs: null uuid detected`, `check access for rdinit=/init failed`: normal squashfs/initramfs boot | none | log only |
 | First install requires U-Boot first, then the factory image; stock web UI cannot flash third-party firmware | low | install flow |
 | USB storage has no btrfs support (ext4/vfat/exfat work) | low | USB storage |
-| 256 MB RAM: no sing-box, no Adblock UI, LuCI firmware upload unreliable; upgrade via one-click update or U-Boot | low | plugin set and upgrade path |
+| 256 MB RAM: no sing-box, LuCI firmware upload unreliable; upgrade via one-click update or U-Boot | low | plugin set and upgrade path |
