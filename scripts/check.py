@@ -393,6 +393,26 @@ def cmd_repo(argv):
         slim.append("workflow lost argon wget-ssl strip (libopenssl group returns)")
     report("slim", slim)
 
+    # Hard gate (2026-12-24): update worker must spawn via setsid
+    # (32 success chain; 36 dropped it, 6018 eMMC online update
+    # then rebooted unflashed). Bare spawn must fail here.
+    upd = []
+    _upd_p = "files/usr/sbin/zwrt-update"
+    if not os.path.isfile(_upd_p) or os.path.getsize(_upd_p) == 0:
+        upd.append(f"{_upd_p} missing/empty (update-setsid gate cannot pass empty)")
+    else:
+        _code = "\n".join(l for l in open(_upd_p).read().splitlines()
+                          if not l.lstrip().startswith("#"))
+        if not re.search(r'^\s*setsid\s+"\$0"\s+"\$1"\s+"\$2"\s+"\$3"\s+bg\s+</dev/null\s+>>"\$LOG"\s+2>&1\s+&\s*$', _code, re.M):
+            upd.append("zwrt-update worker not spawned via setsid (32 success chain)")
+        if re.search(r'^\s*"\$0"\s+"\$1".*\bbg\b.*&\s*$', _code, re.M):
+            upd.append("zwrt-update worker spawned bare without setsid")
+        if not re.search(r'^echo \$\$ > "\$LOCK/pid"$', _code, re.M):
+            upd.append("zwrt-update worker does not write own pid (setsid may fork; $! is wrapper)")
+        if 'echo $! > "$LOCK/pid"' in _code:
+            upd.append("zwrt-update launcher writes $! as worker pid (setsid may fork)")
+    report("update-setsid", upd)
+
     failed = [n for n, p in results if p]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
