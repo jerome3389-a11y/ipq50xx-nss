@@ -576,6 +576,20 @@ def cmd_artifact(argv):
     check("rootfs-exists", bool(roots))
     root = roots[0] if roots else ""
     def rf(p): return os.path.join(root, p) if root else ""
+    # Adblock mirror menu result (2026-12-24): menu + UCI whitelist +
+    # GitHub-only prefix must all ship; missing file/marker = FAIL.
+    for rel, markers in [
+        ("www/luci-static/resources/view/adblock/overview.js",
+         ["'adb_mirror'", "gh-proxy.com", "ghfast.top"]),
+        ("usr/bin/adblock.sh",
+         ["adb_map adb_mirror adb_nftallow", "ZWRT adb_mirror",
+          "raw.githubusercontent.com"]),
+        ("etc/config/adblock", ["option adb_mirror"]),
+    ]:
+        p = rf(rel)
+        body = open(p, errors="ignore").read() if root and os.path.exists(p) else ""
+        check(f"result:adblock-mirror:{rel}",
+              bool(body) and all(m in body for m in markers))
     for rel in ["etc/init.d/zwrt-boot", "etc/sysctl.conf"]:
         p = rf(rel)
         check(f"rootfs:{rel}", os.path.exists(p))
