@@ -363,7 +363,7 @@ jobs:
           # Guard: the fixed-partitions override must have landed
           # (SMEM_PART.md §6.1). Fail closed if the DTS still uses
           # the SMEM-table parser node or lacks fixed-partitions.
-          grep -q 'compatible = "fixed-partitions";' "$DTS" || { echo "::error:: fixed-partitions missing in $DTS (override did not land?)"; exit 1; }
+          grep -Eq 'compatible[[:space:]]*=[[:space:]]*"fixed-partitions"[[:space:]]*;' "$DTS" || { echo "::error::DTS edit target changed: fixed-partitions node not found in $DTS"; exit 1; }
           if grep -q 'qcom,smem-part' "$DTS"; then
             echo "::error:: qcom,smem-part still present in $DTS"
             exit 1
@@ -648,10 +648,13 @@ jobs:
           # uclient-fetch is already an argon dep and provides the wget
           # alternative the online-update script calls (60xx runs that way).
           # Strip the token fail-loud: absent/ambiguous upstream shape fails.
-          grep -q 'LUCI_DEPENDS.*+wget-ssl' package/luci-theme-argon/Makefile || { echo "::error::argon Makefile LUCI_DEPENDS has no +wget-ssl to strip (upstream shape changed)"; exit 1; }
-          sed -i 's/ +wget-ssl//' package/luci-theme-argon/Makefile
-          grep -q 'LUCI_DEPENDS.*wget-ssl' package/luci-theme-argon/Makefile && { echo "::error::argon Makefile still depends on wget-ssl after strip"; exit 1; }
-          grep -q 'LUCI_DEPENDS.*+uclient-fetch' package/luci-theme-argon/Makefile || { echo "::error::argon Makefile lost +uclient-fetch (HTTPS fetcher)"; exit 1; }
+          # Guard class B->C (2026-12-24): +wget-ssl is only the edit
+          # precondition (equivalent conditional forms accepted); the
+          # protected result (uclient-fetch in manifest, wget-ssl
+          # absent) is asserted by check.py artifact, not by shape.
+          grep -Eq 'LUCI_DEPENDS.*\+([A-Za-z0-9_]+:)?wget-ssl' package/luci-theme-argon/Makefile || { echo "::error::argon edit target changed: no wget-ssl dependency form to strip"; exit 1; }
+          sed -i -E 's/ \+([A-Za-z0-9_]+:)?wget-ssl//' package/luci-theme-argon/Makefile
+          grep -Eq 'LUCI_DEPENDS.*wget-ssl' package/luci-theme-argon/Makefile && { echo "::error::argon edit target changed: wget-ssl dependency remains after strip"; exit 1; }
           echo "=== argon wget-ssl dependency stripped (uclient-fetch fetcher) ==="
           echo "ARGON_CONFIG_COMMIT=$(git -C package/luci-app-argon-config rev-parse HEAD)" >> "$GITHUB_ENV"
           # Third-party-sources ledger (upstream-style): a file in
