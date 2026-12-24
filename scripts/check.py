@@ -448,6 +448,21 @@ def cmd_repo(argv):
     report("flash-chain", fc)
     report("update-setsid", upd)
 
+    # Inline-sed result gate (2026-12-25 sweep): every workflow
+    # sed -i must be followed by an assertion on its result, so a
+    # silent no-op sed fails the build instead of shipping. The
+    # markers are the assertion error strings; deleting an
+    # assertion (or its sed) fails here. Mutation-tested.
+    ised = []
+    for _m in ['gitmirror mirror still in download.pl after sed', 'nss_ref injection failed', 'NSS firmware swap failed', 'expected exactly one 4-bit strength', 'wget-ssl dependency remains after strip']:
+        if _m not in wf:
+            ised.append(f"workflow inline-sed result assertion missing: {_m}")
+    if wf.count("sed -i") > 5:
+        ised.append(f"workflow has {wf.count('sed -i')} inline sed -i, "
+                    f"only 5 inline sed gated; "
+                    f"add an assertion + marker for the new sed")
+    report("inline-sed-results", ised)
+
     failed = [n for n, p in results if p]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -519,18 +534,21 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 if m:
                     selected.add(m.group(1))
     except OSError:
-        print("(no .config for device-package check; skipping)")
-        return 0
+        # Empty/missing never passes (2026-12-25 sweep): a missing
+        # .config means the gate checked nothing.
+        print(f"::error::DEVICE-PACKAGE CHECK: .config missing/unreadable: {config_path}")
+        return 1
     try:
         with open(targetinfo_path) as f:
             text = f.read()
     except OSError:
-        print("(no targetinfo file; skipping device-package check)")
-        return 0
+        print(f"::error::DEVICE-PACKAGE CHECK: targetinfo missing/unreadable: {targetinfo_path}")
+        return 1
 
     dev_norm = norm(device)
     allowed = ALLOWLIST.get(device, set())
     missing = 0
+    matched = 0
     for block in re.split(r"\n\s*\n", text):
         name = None
         pkgs = None
@@ -544,12 +562,17 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 name = val
             elif key == "Target-Profile-Packages":
                 pkgs = val.split()
-        if not name or not pkgs:
+        if not name:
             continue
         n = norm(name)
         # Enabled profile = its name matches this build's device.
         if not n or (n not in dev_norm and dev_norm not in n):
             continue
+        matched += 1
+        if not pkgs:
+            print(f"::error::DEVICE-PACKAGE CHECK: profile {name} "
+                  f"lists no packages (empty result)")
+            return 1
         for pkg in pkgs:
             if pkg.startswith("-"):
                 continue  # negative selection: package to remove
@@ -562,6 +585,10 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 print(f"::error::DEVICE PACKAGE NOT SELECTED: {pkg} "
                       f"(profile {name})")
                 missing += 1
+    if not matched:
+        print(f"::error::DEVICE-PACKAGE CHECK: no profile in "
+              f"{targetinfo_path} matches device {device} (empty result)")
+        return 1
     if missing:
         print(f"device-package check: {missing} device package(s) "
               f"missing for {device}")
@@ -575,7 +602,7 @@ def _devpkg_main(config_path, targetinfo_path, device):
 def cmd_device_packages(argv):
     if len(argv) != 4:
         print("usage: check.py device-packages <config> <targetinfo> <device>")
-        return 0
+        return 2
     return _devpkg_main(argv[1], argv[2], argv[3])
 
 
@@ -850,11 +877,68 @@ def _verify_main(path, max_bytes):
 
 
 
+def _sysupgrade_tar_errors(path):
+    """Deep-verify a sysupgrade tar (all three projects ship this
+    shape, measured on published images 2026-12-25): exactly one
+    sysupgrade-<board>/ dir holding CONTROL (BOARD=<board>),
+    kernel (FIT) and root (squashfs), all non-empty. Returns a
+    list of errors; empty = pass. Missing/unreadable = error,
+    never pass."""
+    errs = []
+    if not os.path.isfile(path):
+        return [f"sysupgrade image missing: {path}"]
+    if os.path.getsize(path) < 1024 * 1024:
+        errs.append(f"sysupgrade image too small (<1 MiB): {path}")
+    try:
+        tf = tarfile.open(path)
+        members = tf.getmembers()
+    except Exception as e:
+        return errs + [f"sysupgrade is not a readable tar: {path}: {e}"]
+    with tf:
+        files = {m.name.rstrip("/"): m for m in members if m.isfile()}
+        boards = sorted({n.split("/")[0] for n in files
+                         if n.startswith("sysupgrade-")})
+        if len(boards) != 1:
+            errs.append(f"sysupgrade tar board dirs {boards}, expected exactly one")
+            return errs
+        board_dir = boards[0]
+        board = board_dir[len("sysupgrade-"):]
+        for leaf, magic, label in (("kernel", bytes.fromhex("d00dfeed"), "FIT"),
+                                   ("root", b"hsqs", "squashfs")):
+            m = files.get(f"{board_dir}/{leaf}")
+            if m is None or m.size < 1024 * 1024:
+                errs.append(f"sysupgrade {leaf} missing/too small "
+                            f"({0 if m is None else m.size} bytes)")
+                continue
+            head = tf.extractfile(m).read(4)
+            if head != magic:
+                errs.append(f"sysupgrade {leaf} is not {label} "
+                            f"(magic {head.hex()})")
+        m = files.get(f"{board_dir}/CONTROL")
+        if m is None or m.size == 0:
+            errs.append("sysupgrade CONTROL missing/empty")
+        else:
+            body = tf.extractfile(m).read().decode(errors="ignore")
+            if f"BOARD={board}" not in body.splitlines():
+                errs.append(f"sysupgrade CONTROL BOARD mismatch: {body!r} "
+                            f"vs dir {board_dir}")
+    return errs
+
+
 def cmd_verify(argv):
-    if len(argv) < 2:
-        print("usage: check.py verify <factory.ubi> [max_bytes]"); return 2
-    max_b = int(argv[2], 0) if len(argv) > 2 else DEFAULT_MAX
-    _verify_main(argv[1], max_b); return 0
+    # Both published images are verified (2026-12-25 sweep):
+    # factory.ubi deep UBI check + sysupgrade tar deep check.
+    if len(argv) < 3:
+        print("usage: check.py verify <factory.ubi> <sysupgrade.bin> [max_bytes]"); return 2
+    max_b = int(argv[3], 0) if len(argv) > 3 else DEFAULT_MAX
+    _verify_main(argv[1], max_b)
+    errs = _sysupgrade_tar_errors(argv[2])
+    for e in errs:
+        print(f"SYSUPGRADE FAILED: {e}")
+    if errs:
+        return 1
+    print("SYSUPGRADE TAR OK")
+    return 0
 
 
 def cmd_filter_noise(argv):
