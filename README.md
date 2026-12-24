@@ -69,4 +69,4 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 | `overlayfs: null uuid detected`、`check access for rdinit=/init failed`，squashfs/initramfs 启动常规 | 无 | 日志 |
 | 首次安装必须先刷 U-Boot 再刷 factory 镜像，原厂 web 刷不了第三方固件 | 低 | 安装流程 |
 | USB 存储不支持 btrfs（ext4/vfat/exfat 正常） | 低 | USB 存储 |
-| 256 MB 内存：无 sing-box、无 Adblock 管理界面，LuCI 上传固件不可靠，升级走一键更新或 U-Boot | 低 | 插件集与升级方式 |
+| 256 MB 内存：无 sing-box，LuCI 上传固件不可靠，升级走一键更新或 U-Boot | 低 | 插件集与升级方式 |
