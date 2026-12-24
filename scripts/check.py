@@ -411,6 +411,25 @@ def cmd_repo(argv):
             upd.append("zwrt-update worker does not write own pid (setsid may fork; $! is wrapper)")
         if 'echo $! > "$LOCK/pid"' in _code:
             upd.append("zwrt-update launcher writes $! as worker pid (setsid may fork)")
+    # Hard gate (2026-12-24): flash.js handleSysupgrade chain must
+    # keep the upstream sysupgrade --test step producing res[2];
+    # an empty then swallows [reply,res] and the modal hangs at
+    # "Verifying" (6018 device). Catch must hide the modal.
+    fc = []
+    _fp = "files/www/luci-static/resources/view/system/flash.js"
+    if not os.path.isfile(_fp) or os.path.getsize(_fp) == 0:
+        fc.append(f"{_fp} missing/empty (flash-chain gate cannot pass empty)")
+    else:
+        _ft = open(_fp).read()
+        if "fs.exec('/sbin/sysupgrade', [ '--test', '/tmp/firmware.bin' ])" not in _ft:
+            fc.append("flash.js sysupgrade --test step missing (res[2] dangling)")
+        if "reply.push(res); return reply;" not in _ft:
+            fc.append("flash.js reply.push(res) missing (chain shape broken)")
+        if re.search(r"function\(btn, reply\) \{\s*\}", _ft):
+            fc.append("flash.js empty then swallows chain value")
+        if "ui.hideModal(); ui.addNotification" not in _ft:
+            fc.append("flash.js catch does not hide modal on failure")
+    report("flash-chain", fc)
     report("update-setsid", upd)
 
     failed = [n for n, p in results if p]
