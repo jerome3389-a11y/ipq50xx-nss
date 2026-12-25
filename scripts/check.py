@@ -638,20 +638,26 @@ def cmd_artifact(argv):
     check("rootfs-exists", bool(roots))
     root = roots[0] if roots else ""
     def rf(p): return os.path.join(root, p) if root else ""
-    # Adblock mirror menu result (2026-12-24): menu + UCI whitelist +
-    # GitHub-only prefix must all ship; missing file/marker = FAIL.
+    # Adblock mirror + update relay result: presets/custom/jsDelivr
+    # must ship, dead ghfast must not; missing marker = FAIL.
     for rel, markers in [
         ("www/luci-static/resources/view/adblock/overview.js",
-         ["'adb_mirror'", "gh-proxy.com", "ghfast.top"]),
+         ["'adb_mirror'", "'adb_mirror_custom'", "jsdelivr-fastly",
+          "hk.gh-proxy.org", "cdn.gh-proxy.org"]),
         ("usr/bin/adblock.sh",
-         ["adb_map adb_mirror adb_nftallow", "ZWRT adb_mirror",
-          "raw.githubusercontent.com"]),
-        ("etc/config/adblock", ["option adb_mirror"]),
+         ["adb_map adb_mirror adb_mirror_custom adb_nftallow",
+          "ZWRT adb_mirror", "jsdelivr.net/gh/AdguardTeam"]),
+        ("etc/config/adblock",
+         ["option adb_mirror", "option adb_mirror_custom"]),
+        ("www/luci-static/resources/view/system/flash.js",
+         ["hk.gh-proxy.org", "gh-proxy.org", "cdn.gh-proxy.org",
+          "relayPrefix"]),
     ]:
         p = rf(rel)
         body = open(p, errors="ignore").read() if root and os.path.exists(p) else ""
-        check(f"result:adblock-mirror:{rel}",
-              bool(body) and all(m in body for m in markers))
+        check(f"result:relay:{rel}",
+              bool(body) and all(m in body for m in markers)
+              and "ghfast" not in body)
 
     # Login-shell result gate (2026-12-24): profile/banner must
     # ship with install placeholders replaced and the exact PATH;
