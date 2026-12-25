@@ -624,8 +624,12 @@ def cmd_artifact(argv):
     # result, not upstream Makefile shape. Empty/missing = FAIL.
     check("result:uclient-fetch-in-manifest", "uclient-fetch" in manifest)
     check("result:wget-ssl-absent", "wget-ssl" not in manifest)
-    check("result:luci-app-adblock-in-manifest", "luci-app-adblock" in manifest)
-    check("result:luci-i18n-adblock-zh-cn-in-manifest", "luci-i18n-adblock-zh-cn" in manifest)
+    # Adblock removed 2026-12-25 (roy, 5018 only): absence is
+    # the protected result; presence in manifest = FAIL.
+    for _pkg in ("adblock", "luci-app-adblock",
+                 "luci-i18n-adblock-zh-cn", "dnsmasq-full"):
+        check(f"result:{_pkg}-absent", _pkg not in manifest)
+    check("result:dnsmasq-in-manifest", "dnsmasq" in manifest)
     check("slim-banned-absent", not (_banned & manifest), "present: " + ",".join(sorted(_banned & manifest)))
     # selected packages present in manifest (skip virtual/config-only)
     cfg = open(f"{ow}/.config", errors="ignore").read() if os.path.exists(f"{ow}/.config") else ""
@@ -638,21 +642,10 @@ def cmd_artifact(argv):
     check("rootfs-exists", bool(roots))
     root = roots[0] if roots else ""
     def rf(p): return os.path.join(root, p) if root else ""
-    # Adblock mirror + update relay result: presets/custom/jsDelivr
-    # must ship, dead ghfast must not; missing marker = FAIL.
+    # Update relay result: presets/custom must ship, dead
+    # ghfast must not; missing marker = FAIL. (Adblock mirror
+    # markers removed with the package, 2026-12-25.)
     for rel, markers in [
-        ("www/luci-static/resources/view/adblock/overview.js",
-         ["'adb_mirror'", "'adb_mirror_custom'", "jsdelivr-fastly",
-          "hk.gh-proxy.org", "cdn.gh-proxy.org"]),
-        ("usr/bin/adblock.sh",
-         ["adb_map adb_mirror adb_mirror_custom adb_nftallow",
-          "ZWRT adb_mirror", "jsdelivr.net/gh/AdguardTeam"]),
-        ("etc/config/adblock",
-         ["option adb_mirror", "option adb_mirror_custom",
-          "option adb_fetchcmd 'uclient-fetch'"]),
-        ("etc/init.d/zwrt-boot",
-         ["adblock_fetch_fix", "adb_fetchcmd",
-          "/usr/libexec/wget-ssl"]),
         ("www/luci-static/resources/view/system/flash.js",
          ["hk.gh-proxy.org", "gh-proxy.org", "cdn.gh-proxy.org",
           "relayPrefix"]),
@@ -662,6 +655,17 @@ def cmd_artifact(argv):
         check(f"result:relay:{rel}",
               bool(body) and all(m in body for m in markers)
               and "ghfast" not in body)
+    # Adblock absence in rootfs (2026-12-25): preset, script and
+    # LuCI view must not ship; cleanup migration must ship.
+    for rel in ("etc/config/adblock", "usr/bin/adblock.sh",
+                "www/luci-static/resources/view/adblock/overview.js"):
+        check(f"result:absent:{rel}",
+              bool(root) and not os.path.exists(rf(rel)))
+    _boot = rf("etc/init.d/zwrt-boot")
+    _boot_body = open(_boot, errors="ignore").read() if root and os.path.exists(_boot) else ""
+    check("result:adblock-cleanup-in-zwrt-boot",
+          "adblock_cleanup" in _boot_body
+          and "adb_fetchcmd" not in _boot_body)
 
     # Login-shell result gate (2026-12-24): profile/banner must
     # ship with install placeholders replaced and the exact PATH;

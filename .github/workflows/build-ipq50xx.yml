@@ -668,107 +668,6 @@ jobs:
           } >> ../third-party-sources.txt
           echo "=== EXTRA PACKAGES OK ==="
 
-      - name: Patch adblock mirror menu
-        run: |
-          set -Eeuo pipefail
-          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
-          cd openwrt
-          # ZWRT: GitHub-hosted feeds (anti_ad/adguard) fail where
-          # GitHub is unreachable. Mirror menu under Feed Selection,
-          # persisted adblock.global.adb_mirror (+ adb_mirror_custom).
-          # Presets are only relays verified by full download + hash
-          # (2026-12-25): hk/gh-proxy.org/cdn prefix relays for
-          # raw/github.com (Pages 404s on them, never prefixed),
-          # jsDelivr fastly/gcore transform for raw URLs and the
-          # verified AdGuard Pages->gh-pages mapping. ghfast.top is
-          # dead and removed; a stored ghfast value falls to direct.
-          # Custom = user prefix, validated in adblock.sh.
-          python3 - <<'PYEOF'
-          import pathlib, sys
-          def patch(path, old, new, guard):
-              p = pathlib.Path(path)
-              if not p.exists():
-                  sys.exit(f"::error::adblock mirror patch target missing: {path}")
-              t = p.read_text()
-              if guard in t:
-                  sys.exit(f"::error::adblock mirror already present in {path}")
-              if t.count(old) != 1:
-                  sys.exit(f"::error::adblock mirror anchor count {t.count(old)} != 1 in {path}: {old[:60]!r}")
-              p.write_text(t.replace(old, new))
-          ui = "feeds/luci/applications/luci-app-adblock/htdocs/luci-static/resources/view/adblock/overview.js"
-          patch(ui,
-              "\t\t\to.optional = true;\n\t\t\to.rmempty = true;\n\t\t}\n",
-              "\t\t\to.optional = true;\n\t\t\to.rmempty = true;\n\t\t}\n\n"
-              "\t\to = s.taboption('feeds', form.ListValue, 'adb_mirror', _('Mirror'), _('Download GitHub-hosted feeds via a mirror when GitHub is unreachable. Other feeds stay direct.'));\n"
-              "\t\to.value('', _('Direct'));\n"
-              "\t\to.value('jsdelivr-fastly', 'jsDelivr (fastly)');\n"
-              "\t\to.value('jsdelivr-gcore', 'jsDelivr (gcore)');\n"
-              "\t\to.value('https://hk.gh-proxy.org/', 'hk.gh-proxy.org');\n"
-              "\t\to.value('https://gh-proxy.org/', 'gh-proxy.org');\n"
-              "\t\to.value('https://cdn.gh-proxy.org/', 'cdn.gh-proxy.org');\n"
-              "\t\to.value('custom', _('Custom'));\n"
-              "\t\to.default = '';\n"
-              "\t\to.rmempty = true;\n"
-              "\t\to = s.taboption('feeds', form.Value, 'adb_mirror_custom', _('Custom mirror'), _('Mirror prefix, e.g. https://example.com/ — the original GitHub URL is appended.'));\n"
-              "\t\to.placeholder = 'https://example.com/';\n"
-              "\t\to.depends('adb_mirror', 'custom');\n"
-              "\t\to.rmempty = true;\n", "adb_mirror")
-          sh = "feeds/packages/net/adblock/files/adblock.sh"
-          patch(sh, "adb_mailtopic adb_map adb_nftallow",
-                    "adb_mailtopic adb_map adb_mirror adb_mirror_custom adb_nftallow", "adb_mirror")
-          patch(sh, "\t\t# add domains of active feed URLs to the allowlist\n",
-              "\t\t# ZWRT adb_mirror: relay GitHub-hosted feeds only.\n"
-              "\t\t# Prefix presets/custom: raw/github.com only (Pages\n"
-              "\t\t# 404s on prefix relays). jsDelivr: transform raw URL\n"
-              "\t\t# to /gh/<owner>/<repo>@<branch>/<path> and map the\n"
-              "\t\t# verified AdGuard Pages URL to its gh-pages branch;\n"
-              "\t\t# other Pages/non-GitHub feeds stay direct. Empty,\n"
-              "\t\t# unknown or removed relay = direct.\n"
-              "\t\tcase \"${adb_mirror}\" in\n"
-              "\t\tjsdelivr-fastly|jsdelivr-gcore)\n"
-              "\t\t\tadb_jsd=\"fastly\"; [ \"${adb_mirror}\" = \"jsdelivr-gcore\" ] && adb_jsd=\"gcore\"\n"
-              "\t\t\tcase \"${src_url}\" in\n"
-              "\t\t\t\"https://adguardteam.github.io/AdGuardSDNSFilter/\"*)\n"
-              "\t\t\t\tsrc_url=\"https://${adb_jsd}.jsdelivr.net/gh/AdguardTeam/AdGuardSDNSFilter@gh-pages/${src_url#https://adguardteam.github.io/AdGuardSDNSFilter/}\"\n"
-              "\t\t\t\t;;\n"
-              "\t\t\t\"https://raw.githubusercontent.com/\"*)\n"
-              "\t\t\t\tadb_rest=\"${src_url#https://raw.githubusercontent.com/}\"\n"
-              "\t\t\t\tadb_owner=\"${adb_rest%%/*}\"; adb_rest=\"${adb_rest#*/}\"\n"
-              "\t\t\t\tadb_repo=\"${adb_rest%%/*}\"; adb_rest=\"${adb_rest#*/}\"\n"
-              "\t\t\t\tadb_branch=\"${adb_rest%%/*}\"; adb_path=\"${adb_rest#*/}\"\n"
-              "\t\t\t\tcase \"${adb_owner}/${adb_repo}/${adb_branch}/${adb_path}\" in\n"
-              "\t\t\t\t*\" \"*|*\"'\"*|*\\\"*|\"//\"*|*\"//\"*)\n"
-              "\t\t\t\t\t;;\n"
-              "\t\t\t\t*)\n"
-              "\t\t\t\t\t[ -n \"${adb_owner}\" ] && [ -n \"${adb_repo}\" ] && [ -n \"${adb_branch}\" ] && [ \"${adb_path}\" != \"${adb_rest}\" ] && src_url=\"https://${adb_jsd}.jsdelivr.net/gh/${adb_owner}/${adb_repo}@${adb_branch}/${adb_path}\"\n"
-              "\t\t\t\t\t;;\n"
-              "\t\t\t\tesac\n"
-              "\t\t\t\t;;\n"
-              "\t\t\tesac\n"
-              "\t\t\t;;\n"
-              "\t\t\"https://hk.gh-proxy.org/\"|\"https://gh-proxy.org/\"|\"https://cdn.gh-proxy.org/\"|custom)\n"
-              "\t\t\tadb_prefix=\"${adb_mirror}\"\n"
-              "\t\t\tif [ \"${adb_mirror}\" = \"custom\" ]; then\n"
-              "\t\t\t\tadb_prefix=\"${adb_mirror_custom}\"\n"
-              "\t\t\t\tcase \"${adb_prefix}\" in\n"
-              "\t\t\t\thttps://*)\n"
-              "\t\t\t\t\tcase \"${adb_prefix}\" in *\" \"*|*\"'\"*|*\\\"*|*\"<\"*|*\">\"*) adb_prefix=\"\";; esac\n"
-              "\t\t\t\t\t;;\n"
-              "\t\t\t\t*) adb_prefix=\"\";;\n"
-              "\t\t\t\tesac\n"
-              "\t\t\t\tcase \"${adb_prefix}\" in */) ;; \"\") ;; *) adb_prefix=\"${adb_prefix}/\";; esac\n"
-              "\t\t\tfi\n"
-              "\t\t\tcase \"${src_url}\" in\n"
-              "\t\t\t\"https://raw.githubusercontent.com/\"*|\"https://github.com/\"*)\n"
-              "\t\t\t\t[ -n \"${adb_prefix}\" ] && src_url=\"${adb_prefix}${src_url}\"\n"
-              "\t\t\t\t;;\n"
-              "\t\t\tesac\n"
-              "\t\t\t;;\n"
-              "\t\tesac\n\n"
-              "\t\t# add domains of active feed URLs to the allowlist\n", "ZWRT adb_mirror")
-          print("adblock mirror menu patched")
-          PYEOF
-
       - name: Apply device config
         run: |
           set -Eeuo pipefail
@@ -831,9 +730,7 @@ jobs:
             '^CONFIG_PACKAGE_luci-app-sqm=y$' \
             '^CONFIG_PACKAGE_kmod-ifb=y$' \
             '^CONFIG_PACKAGE_ca-bundle=y$' \
-            '^CONFIG_PACKAGE_adblock=y$' \
-            '^CONFIG_PACKAGE_luci-app-adblock=y$' \
-            '^CONFIG_PACKAGE_dnsmasq-full=y$' \
+            '^CONFIG_PACKAGE_dnsmasq=y$' \
             ; do
             grep -q "$pat" .config || { echo "::error::MISSING: $pat"; fail=1; }
           done
@@ -859,6 +756,11 @@ jobs:
               CONFIG_*=*) grep -qF "$line" .config || { echo "::error::FRAGMENT DROPPED: $line"; fail=1; } ;;
             esac
           done < "../configs/${CONFIG_FILE}"
+          # Adblock removed 2026-12-25 (roy, 5018 only): result
+          # absence after defconfig, named FAIL if it returns.
+          for pat in '^CONFIG_PACKAGE_adblock=y$' '^CONFIG_PACKAGE_luci-app-adblock=y$' '^CONFIG_PACKAGE_dnsmasq-full=y$'; do
+            grep -q "$pat" .config && { echo "::error::PRESENT-BANNED: $pat"; fail=1; }
+          done
           # Wireless gate status: print the exact symbols so that a drop
           # reports its gate in the log at this step instead of needing
           # guesswork afterwards (Build #9 shipped WiFi-less because the

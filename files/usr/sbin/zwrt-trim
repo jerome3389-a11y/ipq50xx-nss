@@ -16,7 +16,7 @@
 # Verdict "unused" is conservative. A service configured on but with
 # an untouched config and no connections becomes "optional".
 
-CANDIDATES="aria2 ksmbd minidlna ttyd miniupnpd p910nd adblock sqm homeproxy sing-box arpbind athena-led"
+CANDIDATES="aria2 ksmbd minidlna ttyd miniupnpd p910nd sqm homeproxy sing-box arpbind athena-led"
 # Critical services are excluded twice: they are not in CANDIDATES,
 # and this denylist refuses them even if named explicitly.
 CRITICAL="network netifd dnsmasq odhcpd firewall firewall4 wpad hostapd dropbear uhttpd rpcd cron sysntpd system procd ubus logd urngd urandom_seed zwrt-boot qca-nss-drv nss irqbalance zram-swap boot done fstab gpio_switch led sysctl umount mountd sysfixtime urandom_seed packet_steering switch_leds dsl_control leds log ucitrack qca-nss-ecm qca-nss-netlink qca-nss-pbuf cpufreq openssl radius set-irq-affinity skb_recycler smp_affinity ubihealthd usb_printer bootcount zram wsdd2"
@@ -96,9 +96,6 @@ check_p910nd() {
 		echo "used|printer connected and enabled"
 	fi
 }
-check_adblock() {
-	[ "$(cfg adblock.global.adb_enabled)" = "1" ] && echo "used|ad blocking enabled" || echo "unused|not enabled in config"
-}
 check_sqm() {
 	[ "$(cfg sqm.@queue[0].enabled)" = "1" ] && echo "used|queue enabled" || echo "unused|not enabled in config"
 }
@@ -136,7 +133,7 @@ proc_of() {
 		ttyd) echo ttyd ;;
 		miniupnpd) echo miniupnpd ;;
 		p910nd) echo p910nd ;;
-		adblock|sqm) echo '' ;;
+		sqm) echo '' ;;
 		homeproxy|sing-box) echo sing-box ;;
 		arpbind) echo arpbind ;;
 		athena-led) echo athena-led ;;
