@@ -6,7 +6,7 @@ OpenWrt firmware for Xiaomi/小米 CR8806 / CR8808 / CR8809 (board M79A / M81) w
 
 [![downloads](https://img.shields.io/github/downloads/jerome3389-a11y/ipq50xx-nss/total)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![release](https://img.shields.io/github/v/release/jerome3389-a11y/ipq50xx-nss)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![build](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml/badge.svg)](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml)
 
-> Status: NSS and dual conduit verified on M79A hardware; M81 not yet verified on hardware.
+> Status: NSS and dual conduit verified on CR8808 M79A hardware; CR8806 has an unresolved no-boot case (issue #3), CR8809 and M81 not yet verified.
 >
 > Upstream: [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)
 
@@ -14,7 +14,9 @@ OpenWrt firmware for Xiaomi/小米 CR8806 / CR8808 / CR8809 (board M79A / M81) w
 
 | Board | Devices | Status |
 |---|---|---|
-| M79A | CR8806 / CR8808 / CR8809 | Verified on hardware |
+| M79A | CR8808 | Verified on hardware |
+| M79A | CR8806 | Unresolved no-boot case (issue #3) |
+| M79A | CR8809 | Not yet verified |
 | M81 | CR8808 (M81), Redmi AX3000, Xiaomi/小米 AX3000 | Not yet verified |
 | B version | CR881x (YT9215S) | Not supported — wrong flash bricks it |
 
@@ -68,5 +70,4 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 | `ath11k: htt event 48 not handled`: unhandled driver event notice | none | log only |
 | `overlayfs: null uuid detected`, `check access for rdinit=/init failed`: normal squashfs/initramfs boot | none | log only |
 | First install requires U-Boot first, then the factory image; stock web UI cannot flash third-party firmware | low | install flow |
-| USB storage has no btrfs support (ext4/vfat/exfat work) | low | USB storage |
 | 256 MB RAM: no sing-box, LuCI firmware upload unreliable; upgrade via one-click update or U-Boot | low | plugin set and upgrade path |
