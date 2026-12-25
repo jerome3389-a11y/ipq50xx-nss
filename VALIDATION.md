@@ -94,3 +94,15 @@ them; they are untested until the user orders a build and flashes it.
   yet, no on-device run).
 - The PTK rekey patch's effect on rekey behaviour (no build yet).
 - The two new Wi-Fi preset options on a real client (no build yet).
+
+## Current line (2026-12-25)
+
+- Latest stable 79. CR8808 M79A online-updated to 78, IPv6 PD present.
+- SQM: sqm-scripts-nss (NSS hardware queue), off by default.
+- Adblock removed from this project (256 MB RAM); dnsmasq standard.
+- Project-only files: password.js, q6/smp-affinity (IPQ5018 hardware;
+  no counterpart in 60/807).
+- CR8806 no-boot case unresolved (issue #3); CR8809/M81 no hardware.
+- No scripts/diy.sh in this project (60/807 have one): build patches
+  stay inline in the workflow; extraction deferred — migration risk
+  outweighs structural uniformity (Copilot review 2026-12-25).
