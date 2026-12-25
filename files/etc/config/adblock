@@ -20,5 +20,11 @@ config adblock 'global'
 	# Feed download mirror (LuCI Feed Selection tab): '' = direct,
 	# jsdelivr-fastly/gcore, a verified prefix relay, or 'custom'
 	# with adb_mirror_custom as the prefix. GitHub-hosted feeds only.
+	# Download utility: only uclient-fetch ships (no curl/wget-ssl).
+	# Explicit, so a stale adb_fetchcmd=wget from an older build
+	# is not what fresh installs record; zwrt-boot migrates kept
+	# configs. /usr/bin/wget is a symlink to uclient-fetch, and
+	# GNU wget parameters break it.
+	option adb_fetchcmd 'uclient-fetch'
 	option adb_mirror ''
 	option adb_mirror_custom ''
