@@ -664,7 +664,7 @@ def cmd_artifact(argv):
     _boot = rf("etc/init.d/zwrt-boot")
     _boot_body = open(_boot, errors="ignore").read() if root and os.path.exists(_boot) else ""
     check("result:adblock-cleanup-in-zwrt-boot",
-          "adblock_cleanup" in _boot_body
+          "adblock_cleanup" in _boot_body and "stale_migrate" in _boot_body and "fix_fstab" in _boot_body
           and "adb_fetchcmd" not in _boot_body)
 
     # Login-shell result gate (2026-12-24): profile/banner must
