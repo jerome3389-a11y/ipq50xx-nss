@@ -79,8 +79,9 @@ function zwrtUpdateTab() {
 	]);
 	var proxySel = E('select', { 'class': 'cbi-input-select' }, [
 		E('option', { 'value': '' }, [ T('Direct') ]),
-		E('option', { 'value': 'https://gh-proxy.com/' }, [ 'gh-proxy.com' ]),
-		E('option', { 'value': 'https://ghfast.top/' }, [ 'ghfast.top' ]),
+		E('option', { 'value': 'https://hk.gh-proxy.org/' }, [ 'hk.gh-proxy.org' ]),
+		E('option', { 'value': 'https://gh-proxy.org/' }, [ 'gh-proxy.org' ]),
+		E('option', { 'value': 'https://cdn.gh-proxy.org/' }, [ 'cdn.gh-proxy.org' ]),
 		E('option', { 'value': 'custom' }, [ T('Custom') ])
 	]);
 	var proxyCustom = E('input', { 'class': 'cbi-input-text', 'placeholder': 'https://example.com/', 'style': 'display:none' });
@@ -104,13 +105,22 @@ function zwrtUpdateTab() {
 		]);
 	}
 
+	function relayPrefix() {
+		if (proxySel.value != 'custom') return proxySel.value;
+		var v = proxyCustom.value.trim();
+		if (!/^https:\/\/[^\s'"<>]+$/.test(v)) return null;
+		return v.replace(/\/*$/, '/');
+	}
+
 	function check() {
 		status.textContent = T('Checking for updates...');
 		notes.innerHTML = '';
 		asset = null;
-		var url = channel.value == 'beta'
+		var relay = relayPrefix();
+		if (relay === null) { status.textContent = T('Update check failed.'); return; }
+		var url = relay + (channel.value == 'beta'
 			? 'https://api.github.com/repos/' + ZWRT_REPO + '/releases?per_page=10'
-			: 'https://api.github.com/repos/' + ZWRT_REPO + '/releases/latest';
+			: 'https://api.github.com/repos/' + ZWRT_REPO + '/releases/latest');
 		fetch(url).then(function(r) { if (!r.ok) throw new Error(r.status); return r.json(); })
 		.then(function(data) {
 			var rel = Array.isArray(data) ? data.filter(function(x) { return x.prerelease; }).sort(function(a, b) { return new Date(b.published_at) - new Date(a.published_at); })[0] : data;
@@ -175,7 +185,9 @@ function zwrtUpdateTab() {
 							}
 						}).catch(function() { if (++tries > 200) { clearInterval(timer); status.textContent = T('Download failed.'); } });
 					}, 3000);
-					fs.exec('/usr/sbin/zwrt-update', [ (proxySel.value == 'custom' ? proxyCustom.value : proxySel.value) + asset.browser_download_url, (asset.digest || '').replace('sha256:', ''), String(asset.size || 0) ])
+					var relay = relayPrefix();
+					if (relay === null) { clearInterval(timer); status.textContent = T('Download failed.'); return; }
+					fs.exec('/usr/sbin/zwrt-update', [ relay + asset.browser_download_url, (asset.digest || '').replace('sha256:', ''), String(asset.size || 0) ])
 					.then(function(res) {
 						if (res.code != 0) { clearInterval(timer); status.textContent = T('Download failed.') + ' code ' + res.code + ' ' + (res.stderr || ''); }
 					}).catch(function() { /* launch ack lost; polling continues */ });
