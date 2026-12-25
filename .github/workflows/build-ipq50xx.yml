@@ -673,16 +673,16 @@ jobs:
           set -Eeuo pipefail
           trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
           cd openwrt
-          # ZWRT (2026-12-24): routers that cannot reach GitHub cannot
-          # download GitHub-hosted feeds (anti_ad/adguard). Add a
-          # Direct/Mirror menu under Feed Selection (same mirrors as
-          # the firmware-update Mirror menu) persisted as
-          # adblock.global.adb_mirror, and prefix GitHub-hosted feed
-          # URLs in adblock.sh. Build-time patch of the master feeds,
-          # fail-loud on anchor drift; result asserted in check.py
-          # artifact. Non-GitHub feeds stay direct. ETag and download
-          # use the same prefixed src_url; switching mirror only
-          # causes an ETag mismatch and a re-download.
+          # ZWRT: GitHub-hosted feeds (anti_ad/adguard) fail where
+          # GitHub is unreachable. Mirror menu under Feed Selection,
+          # persisted adblock.global.adb_mirror (+ adb_mirror_custom).
+          # Presets are only relays verified by full download + hash
+          # (2026-12-25): hk/gh-proxy.org/cdn prefix relays for
+          # raw/github.com (Pages 404s on them, never prefixed),
+          # jsDelivr fastly/gcore transform for raw URLs and the
+          # verified AdGuard Pages->gh-pages mapping. ghfast.top is
+          # dead and removed; a stored ghfast value falls to direct.
+          # Custom = user prefix, validated in adblock.sh.
           python3 - <<'PYEOF'
           import pathlib, sys
           def patch(path, old, new, guard):
@@ -701,26 +701,71 @@ jobs:
               "\t\t\to.optional = true;\n\t\t\to.rmempty = true;\n\t\t}\n\n"
               "\t\to = s.taboption('feeds', form.ListValue, 'adb_mirror', _('Mirror'), _('Download GitHub-hosted feeds via a mirror when GitHub is unreachable. Other feeds stay direct.'));\n"
               "\t\to.value('', _('Direct'));\n"
-              "\t\to.value('https://gh-proxy.com/', 'gh-proxy.com');\n"
-              "\t\to.value('https://ghfast.top/', 'ghfast.top');\n"
+              "\t\to.value('jsdelivr-fastly', 'jsDelivr (fastly)');\n"
+              "\t\to.value('jsdelivr-gcore', 'jsDelivr (gcore)');\n"
+              "\t\to.value('https://hk.gh-proxy.org/', 'hk.gh-proxy.org');\n"
+              "\t\to.value('https://gh-proxy.org/', 'gh-proxy.org');\n"
+              "\t\to.value('https://cdn.gh-proxy.org/', 'cdn.gh-proxy.org');\n"
+              "\t\to.value('custom', _('Custom'));\n"
               "\t\to.default = '';\n"
+              "\t\to.rmempty = true;\n"
+              "\t\to = s.taboption('feeds', form.Value, 'adb_mirror_custom', _('Custom mirror'), _('Mirror prefix, e.g. https://example.com/ — the original GitHub URL is appended.'));\n"
+              "\t\to.placeholder = 'https://example.com/';\n"
+              "\t\to.depends('adb_mirror', 'custom');\n"
               "\t\to.rmempty = true;\n", "adb_mirror")
           sh = "feeds/packages/net/adblock/files/adblock.sh"
           patch(sh, "adb_mailtopic adb_map adb_nftallow",
-                    "adb_mailtopic adb_map adb_mirror adb_nftallow", "adb_mirror")
-          patch(sh, "\t\t# download queue processing\n",
-              "\t\t# ZWRT adb_mirror: prefix GitHub-hosted feeds only;\n"
-              "\t\t# whitelist the mirror value, empty/unknown = direct.\n"
+                    "adb_mailtopic adb_map adb_mirror adb_mirror_custom adb_nftallow", "adb_mirror")
+          patch(sh, "\t\t# add domains of active feed URLs to the allowlist\n",
+              "\t\t# ZWRT adb_mirror: relay GitHub-hosted feeds only.\n"
+              "\t\t# Prefix presets/custom: raw/github.com only (Pages\n"
+              "\t\t# 404s on prefix relays). jsDelivr: transform raw URL\n"
+              "\t\t# to /gh/<owner>/<repo>@<branch>/<path> and map the\n"
+              "\t\t# verified AdGuard Pages URL to its gh-pages branch;\n"
+              "\t\t# other Pages/non-GitHub feeds stay direct. Empty,\n"
+              "\t\t# unknown or removed relay = direct.\n"
               "\t\tcase \"${adb_mirror}\" in\n"
-              "\t\t\"https://gh-proxy.com/\"|\"https://ghfast.top/\")\n"
+              "\t\tjsdelivr-fastly|jsdelivr-gcore)\n"
+              "\t\t\tadb_jsd=\"fastly\"; [ \"${adb_mirror}\" = \"jsdelivr-gcore\" ] && adb_jsd=\"gcore\"\n"
               "\t\t\tcase \"${src_url}\" in\n"
-              "\t\t\t\"https://raw.githubusercontent.com/\"*|\"https://github.com/\"*|\"https://\"*\".github.io/\"*)\n"
-              "\t\t\t\tsrc_url=\"${adb_mirror}${src_url}\"\n"
+              "\t\t\t\"https://adguardteam.github.io/AdGuardSDNSFilter/\"*)\n"
+              "\t\t\t\tsrc_url=\"https://${adb_jsd}.jsdelivr.net/gh/AdguardTeam/AdGuardSDNSFilter@gh-pages/${src_url#https://adguardteam.github.io/AdGuardSDNSFilter/}\"\n"
+              "\t\t\t\t;;\n"
+              "\t\t\t\"https://raw.githubusercontent.com/\"*)\n"
+              "\t\t\t\tadb_rest=\"${src_url#https://raw.githubusercontent.com/}\"\n"
+              "\t\t\t\tadb_owner=\"${adb_rest%%/*}\"; adb_rest=\"${adb_rest#*/}\"\n"
+              "\t\t\t\tadb_repo=\"${adb_rest%%/*}\"; adb_rest=\"${adb_rest#*/}\"\n"
+              "\t\t\t\tadb_branch=\"${adb_rest%%/*}\"; adb_path=\"${adb_rest#*/}\"\n"
+              "\t\t\t\tcase \"${adb_owner}/${adb_repo}/${adb_branch}/${adb_path}\" in\n"
+              "\t\t\t\t*\" \"*|*\"'\"*|*\\\"*|\"//\"*|*\"//\"*)\n"
+              "\t\t\t\t\t;;\n"
+              "\t\t\t\t*)\n"
+              "\t\t\t\t\t[ -n \"${adb_owner}\" ] && [ -n \"${adb_repo}\" ] && [ -n \"${adb_branch}\" ] && [ \"${adb_path}\" != \"${adb_rest}\" ] && src_url=\"https://${adb_jsd}.jsdelivr.net/gh/${adb_owner}/${adb_repo}@${adb_branch}/${adb_path}\"\n"
+              "\t\t\t\t\t;;\n"
+              "\t\t\t\tesac\n"
+              "\t\t\t\t;;\n"
+              "\t\t\tesac\n"
+              "\t\t\t;;\n"
+              "\t\t\"https://hk.gh-proxy.org/\"|\"https://gh-proxy.org/\"|\"https://cdn.gh-proxy.org/\"|custom)\n"
+              "\t\t\tadb_prefix=\"${adb_mirror}\"\n"
+              "\t\t\tif [ \"${adb_mirror}\" = \"custom\" ]; then\n"
+              "\t\t\t\tadb_prefix=\"${adb_mirror_custom}\"\n"
+              "\t\t\t\tcase \"${adb_prefix}\" in\n"
+              "\t\t\t\thttps://*)\n"
+              "\t\t\t\t\tcase \"${adb_prefix}\" in *\" \"*|*\"'\"*|*\\\"*|*\"<\"*|*\">\"*) adb_prefix=\"\";; esac\n"
+              "\t\t\t\t\t;;\n"
+              "\t\t\t\t*) adb_prefix=\"\";;\n"
+              "\t\t\t\tesac\n"
+              "\t\t\t\tcase \"${adb_prefix}\" in */) ;; \"\") ;; *) adb_prefix=\"${adb_prefix}/\";; esac\n"
+              "\t\t\tfi\n"
+              "\t\t\tcase \"${src_url}\" in\n"
+              "\t\t\t\"https://raw.githubusercontent.com/\"*|\"https://github.com/\"*)\n"
+              "\t\t\t\t[ -n \"${adb_prefix}\" ] && src_url=\"${adb_prefix}${src_url}\"\n"
               "\t\t\t\t;;\n"
               "\t\t\tesac\n"
               "\t\t\t;;\n"
               "\t\tesac\n\n"
-              "\t\t# download queue processing\n", "ZWRT adb_mirror")
+              "\t\t# add domains of active feed URLs to the allowlist\n", "ZWRT adb_mirror")
           print("adblock mirror menu patched")
           PYEOF
 
