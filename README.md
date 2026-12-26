@@ -6,7 +6,7 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 [![downloads](https://img.shields.io/github/downloads/jerome3389-a11y/ipq50xx-nss/total)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![release](https://img.shields.io/github/v/release/jerome3389-a11y/ipq50xx-nss)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![build](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml/badge.svg)](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml)
 
-> 状态：CR8808 M79A 真机验证过 NSS 与双 conduit；CR8806 有不启动个案未解（issue #3），CR8809 与 M81 未真机验证。
+> 状态：M79A（CR8808）真机验证过 NSS 与双 conduit（CR8806 有不启动个案未解，issue #3；CR8809 未真机验证）；M81 未真机验证。
 >
 > 上游：[kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)
 
@@ -14,13 +14,11 @@ Xiaomi/小米 CR8806 / CR8808 / CR8809（板本 M79A / M81）的 OpenWrt 固件�
 
 | 板本 | 设备 | 状态 |
 |---|---|---|
-| M79A | CR8808 | 真机验证 |
-| M79A | CR8806 | 不启动个案未解（issue #3） |
-| M79A | CR8809 | 未真机验证 |
-| M81 | CR8808（M81）、Redmi AX3000、Xiaomi/小米 AX3000 | 未真机验证 |
+| M79A | Xiaomi/小米 CR8806 / CR8808 / CR8809 | CR8808 真机验证（CR8806 有不启动个案未解，issue #3；CR8809 未真机验证） |
+| M81 | Xiaomi/小米 CR8808（M81）、Redmi AX3000、Xiaomi/小米 AX3000 | 未真机验证 |
 | B版 | CR881x（YT9215S） | 不支持，刷错变砖 |
 
-认板看板本，不要只看型号：CR8808 有 M79A 和 M81 两种。
+认板看板本，不要只看型号。
 
 ## 刷机
 
