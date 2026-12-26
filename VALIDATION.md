@@ -1,7 +1,7 @@
 # Validation
 
 What was tested on real hardware before release, and what was not.
-Everything here ran on Xiaomi CR8808 hardware (M79A, IPQ5018 + QCN6122 +
+Everything here ran on M79A hardware (IPQ5018 + QCN6122 +
 QCA8337, 256 MB RAM, 128 MB NAND), flashed with factory.ubi via the
 trigsoft web U-Boot UI, with:
 
@@ -97,12 +97,12 @@ them; they are untested until the user orders a build and flashes it.
 
 ## Current line (2026-12-25)
 
-- Latest stable 79. CR8808 M79A online-updated to 78, IPv6 PD present.
+- Latest stable 79. M79A online-updated to 78, IPv6 PD present.
 - SQM: sqm-scripts-nss (NSS hardware queue), off by default.
 - Adblock removed from this project (256 MB RAM); dnsmasq standard.
 - Project-only files: password.js, q6/smp-affinity (IPQ5018 hardware;
   no counterpart in 60/807).
-- CR8806 no-boot case unresolved (issue #3); CR8809/M81 no hardware.
+- One M79A no-boot case unresolved (issue #3); M81 no hardware.
 - No scripts/diy.sh in this project (60/807 have one): build patches
   stay inline in the workflow; extraction deferred — migration risk
   outweighs structural uniformity (Copilot review 2026-12-25).
