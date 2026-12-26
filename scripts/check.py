@@ -956,7 +956,7 @@ def cmd_verify(argv):
 
 
 def cmd_filter_noise(argv):
-    DROP = re.compile(r"^(WARNING: (Makefile .* (build )?dependency on .* does not exist|No feed for package .* found)|.*does not support (CSS|JavaScript|Lua) source minification)$")
+    DROP = re.compile(r"^(WARNING: (Makefile .* (build )?dependency on .* does not exist|No feed for (?:source )?package (?:['\"][^'\"]+['\"]|[^\s]+) found\.?)|.*does not support (CSS|JavaScript|Lua) source minification)$")
     count = 0
     skip_block = False
     for line in sys.stdin:
