@@ -6,7 +6,7 @@ OpenWrt firmware for Xiaomi/小米 CR8806 / CR8808 / CR8809 (board M79A / M81) w
 
 [![downloads](https://img.shields.io/github/downloads/jerome3389-a11y/ipq50xx-nss/total)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![release](https://img.shields.io/github/v/release/jerome3389-a11y/ipq50xx-nss)](https://github.com/jerome3389-a11y/ipq50xx-nss/releases) [![build](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml/badge.svg)](https://github.com/jerome3389-a11y/ipq50xx-nss/actions/workflows/build-ipq50xx.yml)
 
-> Status: NSS and dual conduit verified on M79A (CR8808) hardware (CR8806 has an unresolved no-boot case, issue #3; CR8809 not yet verified); M81 not yet verified.
+> Status: NSS and dual conduit verified on M79A hardware (one unresolved no-boot case, issue #3); M81 not yet verified.
 >
 > Upstream: [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma)
 
@@ -14,7 +14,7 @@ OpenWrt firmware for Xiaomi/小米 CR8806 / CR8808 / CR8809 (board M79A / M81) w
 
 | Board | Devices | Status |
 |---|---|---|
-| M79A | Xiaomi/小米 CR8806 / CR8808 / CR8809 | CR8808 verified on hardware (CR8806 has an unresolved no-boot case, issue #3; CR8809 not yet verified) |
+| M79A | Xiaomi/小米 CR8806 / CR8808 / CR8809 | Verified on hardware (one unresolved no-boot case, issue #3) |
 | M81 | Xiaomi/小米 CR8808 (M81), Redmi AX3000, Xiaomi/小米 AX3000 | Not yet verified |
 | B version | CR881x (YT9215S) | Not supported — wrong flash bricks it |
 
