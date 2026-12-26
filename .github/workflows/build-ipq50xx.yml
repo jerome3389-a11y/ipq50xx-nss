@@ -102,8 +102,39 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 4G
 
+# Serialize whole runs: build-number allocation reads max tag.
+concurrency:
+  group: ipq50xx-build
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    name: Allocate build number
+    runs-on: ubuntu-24.04
+    outputs:
+      build_number: ${{ steps.alloc.outputs.build_number }}
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      # One allocator for every channel: github.run_number belongs
+      # to the caller under workflow_call (upstream-watch), which
+      # regresses below stable. Next number = max existing
+      # ZWRT-*-<num>[-beta] tag + 1, fail closed on no tags.
+      - name: Allocate build number
+        id: alloc
+        run: |
+          set -Eeuo pipefail
+          MAX="$(git tag -l 'ZWRT-*' | sed -nE 's/^ZWRT-[0-9.]+-([0-9]+)(-beta)?$/\1/p' | sort -n | tail -1)"
+          if [ -z "$MAX" ]; then echo "::error::FAIL build-number: no ZWRT release tags found" >&2; exit 1; fi
+          echo "build_number=$((MAX + 1))" >> "$GITHUB_OUTPUT"
+          echo "=== BUILD NUMBER: $((MAX + 1)) (max tag $MAX) ==="
+
   build:
+    needs: [prepare]
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +149,7 @@ jobs:
     # shell text once expanded). All run: blocks below use $DEVICE /
     # $FIRMWARE / $BASE_REF instead of ${{ inputs.* }}.
     env:
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       DEVICE: ${{ matrix.device }}
       FIRMWARE: ${{ inputs.firmware }}
       BASE_REF: ${{ inputs.base_ref }}
@@ -813,7 +845,7 @@ jobs:
             # release file name).
             KVER=$(grep -oE 'KERNEL_(TESTING_)?PATCHVER:=[0-9.]+' target/linux/qualcommax/Makefile | tail -1 | cut -d= -f2)
             case "${{ matrix.device }}" in xiaomi_cr8806) HW="M79A" ;; xiaomi_cr8808) HW="M81" ;; *) HW="${{ matrix.device }}" ;; esac
-            BVER="ZWRT-${KVER}-${HW}-${{ github.run_number }}"
+            BVER="ZWRT-${KVER}-${HW}-${BUILD_NUMBER}"
             if [ "${{ inputs.channel }}" = "beta" ]; then BVER="${BVER}-beta"; fi
             echo "$BVER" > files/etc/zwrt-version
             echo "=== BAKED VERSION: $BVER ==="
@@ -1001,12 +1033,12 @@ jobs:
           fi
           [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
           [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
-          VERSION="ZWRT-${KERNEL}-${{ github.run_number }}"
+          VERSION="ZWRT-${KERNEL}-${BUILD_NUMBER}"
           if [ "${{ inputs.channel }}" = "beta" ]; then VERSION="${VERSION}-beta"; fi
           FACTORY_UBI="$(ls ../artifacts/*factory.ubi 2>/dev/null | head -1 || true)"
-          [ -n "$FACTORY_UBI" ] && mv "$FACTORY_UBI" "../artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-factory.ubi"
+          [ -n "$FACTORY_UBI" ] && mv "$FACTORY_UBI" "../artifacts/ZWRT-${KERNEL}-${HW}-${BUILD_NUMBER}${VERSION##*${BUILD_NUMBER}}-factory.ubi"
           SYSUP="$(ls ../artifacts/*sysupgrade.bin 2>/dev/null | head -1 || true)"
-          [ -n "$SYSUP" ] && mv "$SYSUP" "../artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-sysupgrade.bin"
+          [ -n "$SYSUP" ] && mv "$SYSUP" "../artifacts/ZWRT-${KERNEL}-${HW}-${BUILD_NUMBER}${VERSION##*${BUILD_NUMBER}}-sysupgrade.bin"
           cp bin/targets/qualcommax/ipq50xx/config.buildinfo ../diagnostics/ 2>/dev/null || true
           cp bin/targets/qualcommax/ipq50xx/feeds.buildinfo ../diagnostics/ 2>/dev/null || true
           # Package manifest: exactly what is inside the image.
@@ -1124,7 +1156,7 @@ jobs:
 
   release:
     name: Release (one per build)
-    needs: [build]
+    needs: [prepare, build]
     # Run when at least one device built; a single-device run
     # (device = M79A or M81) still gets a release with just that
     # device's file.
@@ -1139,6 +1171,7 @@ jobs:
       contents: write
       actions: read
     env:
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       FIRMWARE: ${{ inputs.firmware }}
       BASE_REF: ${{ inputs.base_ref }}
     steps:
@@ -1196,11 +1229,11 @@ jobs:
           KERNEL="$(echo "$VERSION" | cut -d- -f2)"
           if [ "${{ inputs.channel }}" != "beta" ]; then
             IS_BETA="false"
-            RELEASE_NAME="ZWRT IPQ5018 NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }})"
+            RELEASE_NAME="ZWRT IPQ5018 NSS FW $FIRMWARE - Kernel $KERNEL (Build #${BUILD_NUMBER})"
             BETA_NOTE=""
           else
             IS_BETA="true"
-            RELEASE_NAME="ZWRT IPQ5018 NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }}) (Beta)"
+            RELEASE_NAME="ZWRT IPQ5018 NSS FW $FIRMWARE - Kernel $KERNEL (Build #${BUILD_NUMBER}) (Beta)"
             BETA_NOTE="Beta (test build): this firmware has not been flash-verified on real hardware. It is published for testing; do not use it as your daily driver until it is confirmed."
           fi
           {
