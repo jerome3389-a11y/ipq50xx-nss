@@ -56,7 +56,8 @@ def cmd_repo(argv):
         pub.append("publish step does not decide latest/prerelease by IS_BETA channel")
     if "$BRANCH" in wf or "BRANCH:" in wf or 'refs/heads/main" ]' in wf:
         pub.append("workflow still decides by branch (single main branch; beta on main breaks publish)")
-    # Release-notes gate (2026-12-22): previous same-channel tag must
+    # Release-notes gate (2026-12-22, interval widened 2026-12-31):
+    # previous release tag (most recent, either channel) must
     # resolve or the release FAILS. The 72/35/14-beta notes silently
     # fell back to git log -10 because "--jq -r" is invalid for gh
     # (-r became the jq expression) and stderr was swallowed.
@@ -70,7 +71,11 @@ def cmd_repo(argv):
     if "Upstream base updated" not in wf or "No changes in this repository since" not in wf:
         pub.append("beta empty-interval changelog must report upstream base/NSS change, not FAIL")
     if "empty changelog interval" not in wf:
-        pub.append("stable empty changelog interval must still FAIL")
+        pub.append("stable-after-stable empty changelog interval must still FAIL")
+    if "Stable rebuild of" not in wf:
+        pub.append("stable-after-beta empty interval must state the pinned-upstream rebuild, not fail or repeat beta notes")
+    if 'case "$t" in *-beta)' in wf_code:
+        pub.append("release notes must compare against the most recent release either channel, not same-channel only")
     if "gh release list" in wf and "--exclude-drafts" not in wf:
         pub.append("gh release list must exclude drafts when resolving PREV_TAG")
     report("publish", pub)
@@ -956,7 +961,7 @@ def cmd_verify(argv):
 
 
 def cmd_filter_noise(argv):
-    DROP = re.compile(r"^(WARNING: (Makefile .* (build )?dependency on .* does not exist|No feed for (?:source )?package (?:['\"][^'\"]+['\"]|[^\s]+) found\.?)|.*does not support (CSS|JavaScript|Lua) source minification)$")
+    DROP = re.compile(r"^(WARNING: (Makefile .* (build )?dependency on .* does not exist|No feed for (?:source )?package (?:['\"][^'\"]+['\"]|[^\s]+) found\.?)|.*does not support (CSS|JavaScript|Lua) source minification|ERROR: please fix feeds/packages/\S+/Makefile - see logs/feeds/packages/\S+/dump\.txt for details)$")
     count = 0
     skip_block = False
     for line in sys.stdin:
