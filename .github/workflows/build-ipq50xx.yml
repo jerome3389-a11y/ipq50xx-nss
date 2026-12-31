@@ -530,7 +530,7 @@ jobs:
           # log instead of dying inside a bulk update.
           for feed in packages luci routing telephony video nss; do
             echo "=== FEED UPDATE: $feed ==="
-            ./scripts/feeds update "$feed" || { echo "::error::FEED FAILED at update: $feed"; exit 1; }
+            ./scripts/feeds update "$feed" 2>&1 | python3 ../scripts/check.py filter-noise || { echo "::error::FEED FAILED at update: $feed"; exit 1; }
             echo "=== FEED UPDATE OK: $feed ==="
           done
           echo "=== FEED INSTALL: all ==="
@@ -1293,11 +1293,11 @@ jobs:
           # "2>/dev/null || true" hid it (PREV_TAG always empty).
           # stderr is captured and printed on failure, never swallowed.
           if ! RELEASES="$(gh release list --limit 200 --exclude-drafts --json tagName,publishedAt --jq '.[] | "\(.tagName) \(.publishedAt)"' 2>/tmp/gh-release-list.err)"; then
-            echo "::error::FAIL release-notes: gh release list failed, cannot resolve previous $CHANNEL tag: $(cat /tmp/gh-release-list.err)" >&2
+            echo "::error::FAIL release-notes: gh release list failed, cannot resolve previous release tag: $(cat /tmp/gh-release-list.err)" >&2
             exit 1
           fi
           if [ -z "$RELEASES" ]; then
-            echo "::error::FAIL release-notes: gh release list returned no releases, cannot resolve previous $CHANNEL tag" >&2
+            echo "::error::FAIL release-notes: gh release list returned no releases, cannot resolve previous release tag" >&2
             exit 1
           fi
           PREV_TAG=""
@@ -1306,10 +1306,11 @@ jobs:
           while read -r t at; do
             [ -n "$t" ] || continue
             SEEN_TAGS="$SEEN_TAGS $t"
-            # Same channel only: stable compares to previous stable,
-            # beta to previous beta. Comparing across channels made
-            # main changelogs empty (latest beta already contained it).
-            case "$t" in *-beta) [ "$CHANNEL" = "beta" ] || continue ;; *) [ "$CHANNEL" = "beta" ] && continue ;; esac
+            # Most recent release wins, either channel (2026-12-31):
+            # same-channel-only made beta notes repeat changes already
+            # shipped in the intervening stable (81-beta: 43 entries,
+            # 52-beta: 107). Empty cross-channel intervals are handled
+            # below; same-channel empty still fails.
             # Never compare against this build's own tag (re-run after
             # a same-version release was already published).
             [ "$t" = "${VERSION:-}" ] && continue
@@ -1318,36 +1319,47 @@ jobs:
             fi
             UNRESOLVED="$UNRESOLVED $t"
           done <<< "$RELEASES"
-          # Any unresolved same-channel tag here is newer than the
+          # Any unresolved release tag here is newer than the
           # resolved PREV_TAG (list is newest-first; this build's own
           # VERSION was skipped above). Using the older tag would
           # silently widen the interval and repeat already-published
           # changes, so fail even though an older tag resolved.
           if [ -n "$UNRESOLVED" ]; then
-            echo "::error::FAIL release-notes: newer $CHANNEL release tag(s) not present as local git tags (fetch-tags/checkout problem):$UNRESOLVED; refusing older tag ${PREV_TAG:-none}" >&2
+            echo "::error::FAIL release-notes: newer release tag(s) not present as local git tags (fetch-tags/checkout problem):$UNRESOLVED; refusing older tag ${PREV_TAG:-none}" >&2
             exit 1
           fi
           if [ -z "$PREV_TAG" ]; then
-            echo "::error::FAIL release-notes: no previous $CHANNEL release found among:$SEEN_TAGS" >&2
+            echo "::error::FAIL release-notes: no previous release found among:$SEEN_TAGS" >&2
             exit 1
           fi
           echo "=== PREV_TAG: $PREV_TAG ==="
           if ! git merge-base --is-ancestor "$PREV_TAG" HEAD; then
-            echo "::error::FAIL release-notes: previous $CHANNEL tag $PREV_TAG is not an ancestor of HEAD $(git rev-parse HEAD); commit interval undefined, refusing date-based fallback" >&2
+            echo "::error::FAIL release-notes: previous release tag $PREV_TAG is not an ancestor of HEAD $(git rev-parse HEAD); commit interval undefined, refusing date-based fallback" >&2
             exit 1
           fi
           RAW="$(git log "$PREV_TAG"..HEAD --pretty=format:'%s' --no-merges)"
           SUMMARY=""
           if [ -z "$RAW" ]; then
-            # Empty repo interval: beta builds trigger on upstream
+            # Empty repo interval. Beta builds trigger on upstream
             # movement with no new commit here, so the Update section
             # reports the upstream change (pinned -> built refs)
-            # instead of failing. Stable keeps failing: an empty
-            # stable interval means nothing to release.
+            # instead of failing. Stable after a beta is a rebuild of
+            # the same HEAD with pinned upstream (beta built latest
+            # upstream HEAD), so it states exactly that. Stable after
+            # a stable with no new commits means nothing to release:
+            # fail closed.
             if [ "$CHANNEL" != "beta" ]; then
-              echo "::error::FAIL release-notes: no commits in $PREV_TAG..HEAD; empty changelog interval for $CHANNEL release ${VERSION:-unknown}" >&2
-              exit 1
+              case "$PREV_TAG" in
+                *-beta)
+                  SUMMARY=$'\n'"- Stable rebuild of $PREV_TAG with pinned upstream base/NSS; no repository changes since $PREV_TAG"
+                  ;;
+                *)
+                  echo "::error::FAIL release-notes: no commits in $PREV_TAG..HEAD; empty changelog interval for $CHANNEL release ${VERSION:-unknown}" >&2
+                  exit 1
+                  ;;
+              esac
             fi
+            if [ -z "$SUMMARY" ]; then
             BASE_PIN="$(grep -A4 'base_ref:' .github/workflows/build-*.yml | grep -oE '[0-9a-f]{40}' | head -1)"
             NSS_PIN="$(grep -oE 'src-git nss(_packages)? [^ ]+\^[0-9a-f]{40}' feeds.conf | grep -oE '[0-9a-f]{40}' | head -1)"
             if [ -n "${BASE_REF:-}" ] && [ "$BASE_REF" != "$BASE_PIN" ]; then
@@ -1360,6 +1372,7 @@ jobs:
               SUMMARY=$'\n'"- Upstream rebuild (base ${BASE_REF:0:12}, NSS ${NSS_REF:-$NSS_PIN}); no upstream ref change"
             fi
             SUMMARY="${SUMMARY}"$'\n'"- No changes in this repository since $PREV_TAG"
+            fi
           else
             # Dedupe identical subjects (distinct commits, same
             # subject text) keeping git-log order; no duplicates.
